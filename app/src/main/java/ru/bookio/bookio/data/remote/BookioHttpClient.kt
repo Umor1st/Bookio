@@ -20,16 +20,18 @@ internal fun createBookioHttpClient(): HttpClient = HttpClient(OkHttp) {
             addInterceptor { chain ->
                 val request = chain.request()
                 val body = request.body
-                if (request.method != "POST" || body == null) return@addInterceptor chain.proceed(request)
+                if (body == null || (request.method != "POST" && request.method != "PATCH")) {
+                    return@addInterceptor chain.proceed(request)
+                }
 
-                // OkHttp can replay a POST after HTTP 503 with Retry-After: 0.
+                // OkHttp can replay a mutation after HTTP 503 with Retry-After: 0.
                 val oneShotBody = object : RequestBody() {
                     override fun contentType() = body.contentType()
                     override fun contentLength() = body.contentLength()
                     override fun isOneShot() = true
                     override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
                 }
-                chain.proceed(request.newBuilder().post(oneShotBody).build())
+                chain.proceed(request.newBuilder().method(request.method, oneShotBody).build())
             }
         }
     }

@@ -32,7 +32,7 @@ import kotlin.time.Instant
 import ru.bookio.bookio.data.local.StoredToken
 import ru.bookio.bookio.data.local.TokenStore
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
-import ru.bookio.bookio.data.remote.RemoteAuthFailure
+import ru.bookio.bookio.data.remote.RemoteApiFailure
 import ru.bookio.bookio.data.remote.configureBookioClient
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.AuthSession
@@ -459,7 +459,7 @@ class DefaultAuthRepositoryTest {
                 HttpStatusCode.Unauthorized)
         }) { configureBookioClient() }.use { client ->
             val remote = AuthRemoteDataSource(client, ORIGIN)
-            val failure = runCatching { remote.login(login) }.exceptionOrNull() as RemoteAuthFailure
+            val failure = runCatching { remote.login(login) }.exceptionOrNull() as RemoteApiFailure
             assertEquals(401, failure.httpStatus)
             assertEquals("INVALID_CREDENTIALS", failure.apiCode)
             assertFalse(failure.stackTraceToString().contains(TOKEN))

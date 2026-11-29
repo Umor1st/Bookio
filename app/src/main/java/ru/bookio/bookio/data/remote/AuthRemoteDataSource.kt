@@ -1,18 +1,14 @@
 package ru.bookio.bookio.data.remote
 
 import io.ktor.client.HttpClient
-import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.serialization.ContentConvertException
-import java.io.IOException
 import ru.bookio.bookio.domain.model.AuthSession
 import ru.bookio.bookio.domain.model.User
 import ru.bookio.bookio.domain.repository.LoginParams
@@ -47,37 +43,4 @@ internal class AuthRemoteDataSource(private val client: HttpClient, origin: Stri
     suspend fun logout(token: String): Unit = request(HttpStatusCode.NoContent, {
         client.post("$authUrl/logout") { bearerAuth(token) }
     }) {}
-
-    private suspend fun <T> request(
-        expectedStatus: HttpStatusCode,
-        send: suspend () -> HttpResponse,
-        decode: suspend HttpResponse.() -> T,
-    ): T {
-        var status: Int? = null
-        try {
-            val response = send()
-            status = response.status.value
-            if (response.status != expectedStatus) {
-                throw RemoteAuthFailure(status, response.body<ErrorResponse>().error.code)
-            }
-            return response.decode()
-        } catch (_: IOException) {
-            throw RemoteAuthFailure(status, networkFailure = true)
-        } catch (_: ContentConvertException) {
-            throw RemoteAuthFailure(status)
-        } catch (_: NoTransformationFoundException) {
-            throw RemoteAuthFailure(status)
-        } catch (_: IllegalArgumentException) {
-            throw RemoteAuthFailure(status)
-        }
-    }
-}
-
-internal class RemoteAuthFailure(
-    val httpStatus: Int?,
-    val apiCode: String? = null,
-    val networkFailure: Boolean = false,
-) : Exception() {
-    val isTemporary: Boolean
-        get() = networkFailure || httpStatus in 500..599 || (httpStatus in 400..499 && apiCode == "RATE_LIMITED")
 }
