@@ -1,0 +1,84 @@
+package ru.bookio.bookio.data.remote
+
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import java.util.UUID
+import ru.bookio.bookio.domain.model.BookDetail
+import ru.bookio.bookio.domain.model.BookSummary
+import ru.bookio.bookio.domain.model.CatalogPage
+import ru.bookio.bookio.domain.model.Genre
+import ru.bookio.bookio.domain.repository.BookListQuery
+import ru.bookio.bookio.domain.repository.CreateBookParams
+import ru.bookio.bookio.domain.repository.UpdateBookParams
+
+internal class BookRemoteDataSource(private val client: HttpClient, origin: String) {
+    private val booksUrl = "$origin/api/v1/books"
+    private val genresUrl = "$origin/api/v1/genres"
+
+    suspend fun list(token: String, query: BookListQuery): CatalogPage<BookSummary> =
+        request(HttpStatusCode.OK, {
+            client.get(booksUrl) {
+                bearerAuth(token)
+                parameter("search", query.search)
+                parameter("author", query.author)
+                parameter("publisher", query.publisher)
+                parameter("year", query.year)
+                query.genreIds.forEach { parameter("genreId", it) }
+                parameter("archived", query.archived)
+                parameter("limit", query.limit)
+                parameter("offset", query.offset)
+            }
+        }) { body<CatalogPageResponse<BookSummaryResponse>>().toDomain(BookSummaryResponse::toDomain) }
+
+    suspend fun get(token: String, id: UUID): BookDetail =
+        request(HttpStatusCode.OK, {
+            client.get("$booksUrl/$id") { bearerAuth(token) }
+        }) { body<BookDetailResponse>().toDomain() }
+
+    suspend fun listGenres(token: String, limit: Int, offset: Int): CatalogPage<Genre> =
+        request(HttpStatusCode.OK, {
+            client.get(genresUrl) {
+                bearerAuth(token)
+                parameter("limit", limit)
+                parameter("offset", offset)
+            }
+        }) { body<CatalogPageResponse<GenreResponse>>().toDomain(GenreResponse::toDomain) }
+
+    suspend fun create(token: String, params: CreateBookParams): BookDetail =
+        request(HttpStatusCode.Created, {
+            client.post(booksUrl) {
+                bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(params.toRequest())
+            }
+        }) { body<BookDetailResponse>().toDomain() }
+
+    suspend fun update(token: String, id: UUID, params: UpdateBookParams): BookDetail =
+        request(HttpStatusCode.OK, {
+            client.patch("$booksUrl/$id") {
+                bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(params.toRequest())
+            }
+        }) { body<BookDetailResponse>().toDomain() }
+
+    suspend fun archive(token: String, id: UUID): Unit =
+        request(HttpStatusCode.NoContent, {
+            client.delete("$booksUrl/$id") { bearerAuth(token) }
+        }) {}
+
+    suspend fun restore(token: String, id: UUID): BookDetail =
+        request(HttpStatusCode.OK, {
+            client.post("$booksUrl/$id/restore") { bearerAuth(token) }
+        }) { body<BookDetailResponse>().toDomain() }
+}
