@@ -6,8 +6,10 @@ import ru.bookio.bookio.BuildConfig
 import ru.bookio.bookio.data.local.AndroidSessionKey
 import ru.bookio.bookio.data.local.EncryptedTokenStore
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
+import ru.bookio.bookio.data.remote.StudentRemoteDataSource
 import ru.bookio.bookio.data.remote.createBookioHttpClient
 import ru.bookio.bookio.data.repository.DefaultAuthRepository
+import ru.bookio.bookio.data.repository.DefaultStudentRepository
 
 object AndroidAuthDependencies {
     private var instance: AuthDependencies? = null
@@ -20,7 +22,9 @@ object AndroidAuthDependencies {
             AndroidSessionKey(),
             origin,
         )
-        val remote = AuthRemoteDataSource(createBookioHttpClient(), origin)
-        AuthDependencies(DefaultAuthRepository(remote, tokens)).also { instance = it }
+        val client = createBookioHttpClient()
+        val auth = DefaultAuthRepository(AuthRemoteDataSource(client, origin), tokens)
+        val students = DefaultStudentRepository(StudentRemoteDataSource(client, origin), auth)
+        AuthDependencies(auth, students).also { instance = it }
     }
 }

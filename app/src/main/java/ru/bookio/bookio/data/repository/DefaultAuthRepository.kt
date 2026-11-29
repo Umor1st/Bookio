@@ -12,7 +12,7 @@ import kotlin.time.Clock
 import ru.bookio.bookio.data.local.StoredToken
 import ru.bookio.bookio.data.local.TokenStore
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
-import ru.bookio.bookio.data.remote.RemoteAuthFailure
+import ru.bookio.bookio.data.remote.RemoteApiFailure
 import ru.bookio.bookio.domain.model.AuthSession
 import ru.bookio.bookio.domain.repository.AuthError
 import ru.bookio.bookio.domain.repository.AuthRepository
@@ -55,17 +55,32 @@ internal class DefaultAuthRepository(
                 }
                 AuthResult.Success(signedIn)
             }
-        } catch (failure: RemoteAuthFailure) {
+        } catch (failure: RemoteApiFailure) {
             return AuthResult.Failure(failure.toDomain())
         } catch (_: IOException) {
             return AuthResult.Failure(AuthError.TEMPORARY_FAILURE)
         }
     }
 
-    override suspend fun restoreSession(): RestoreSessionResult {
+    override suspend fun restoreSession(): RestoreSessionResult = restoreSession(expectedToken = null)
+
+    suspend fun refreshSession(token: String) {
+        restoreSession(expectedToken = token)
+    }
+
+    suspend fun invalidateSession(token: String) {
+        mutex.withLock {
+            if (currentSession()?.accessToken == token) forgetSession()
+        }
+    }
+
+    private suspend fun restoreSession(expectedToken: String?): RestoreSessionResult {
         try {
             val (saved, revision) = mutex.withLock {
                 val token = tokens.read()
+                if (expectedToken != null && token?.accessToken != expectedToken) {
+                    return currentSession()?.let { RestoreSessionResult.Restored(it) } ?: RestoreSessionResult.NoSession
+                }
                 if (token == null) {
                     sessionRevision++
                     mutableSession.value = null
@@ -77,7 +92,7 @@ internal class DefaultAuthRepository(
 
             val response = try {
                 Result.success(remote.me(saved.accessToken))
-            } catch (failure: RemoteAuthFailure) {
+            } catch (failure: RemoteApiFailure) {
                 Result.failure(failure)
             }
 
@@ -87,7 +102,7 @@ internal class DefaultAuthRepository(
                         ?: RestoreSessionResult.NoSession
                 }
                 val failure = response.exceptionOrNull()
-                if (failure is RemoteAuthFailure && failure.httpStatus == 401 && failure.apiCode == "INVALID_SESSION") {
+                if (failure is RemoteApiFailure && failure.httpStatus == 401 && failure.apiCode == "INVALID_SESSION") {
                     return@withLock forgetSession()
                 }
                 val user = response.getOrNull() ?: return@withLock RestoreSessionResult.RetryableFailure
@@ -131,7 +146,7 @@ internal class DefaultAuthRepository(
             withTimeoutOrNull(3_000) {
                 try {
                     remote.logout(token)
-                } catch (_: RemoteAuthFailure) {
+                } catch (_: RemoteApiFailure) {
                     // The local session has already been removed.
                 }
             }
@@ -139,7 +154,7 @@ internal class DefaultAuthRepository(
         return LogoutResult.SUCCESS
     }
 
-    private fun RemoteAuthFailure.toDomain(): AuthError = when {
+    private fun RemoteApiFailure.toDomain(): AuthError = when {
         isTemporary -> AuthError.TEMPORARY_FAILURE
         httpStatus !in 400..499 -> AuthError.UNKNOWN
         apiCode == "INVALID_DATA" -> AuthError.INVALID_DATA

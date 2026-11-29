@@ -53,9 +53,3 @@ internal class UserResponse(
         UserRole.valueOf(role), AccountStatus.valueOf(status),
     )
 }
-
-@Serializable
-internal class ErrorResponse(val error: ApiError) {
-    @Serializable
-    class ApiError(val code: String)
-}
