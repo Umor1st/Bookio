@@ -14,22 +14,27 @@ import ru.bookio.bookio.domain.model.Genre
 import ru.bookio.bookio.domain.model.UserRole
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.BookChange
+import ru.bookio.bookio.domain.repository.BookCoverRepository
+import ru.bookio.bookio.domain.repository.BookCoverServerError
+import ru.bookio.bookio.domain.repository.BookCoverUploadResult
 import ru.bookio.bookio.domain.repository.BookError
 import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookRepository
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.CreateBookParams
+import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.UpdateBookParams
 
 class FakeBookRepository(
     private val authRepository: AuthRepository,
     books: List<BookDetail> = defaultFakeBooks(),
     private val now: () -> Instant = { Clock.System.now() },
-) : BookRepository {
+) : BookRepository, BookCoverRepository {
     private val booksById = books.associateBy { it.summary.id }.toMutableMap()
     private val genresByName = mutableMapOf<String, Genre>()
     private val mutex = Mutex()
     private var nextError: BookError? = null
+    private var nextCoverFailure: BookCoverUploadResult.Failure? = null
 
     init {
         books.flatMap { it.summary.genres }.forEach(::resolveGenre)
@@ -38,6 +43,31 @@ class FakeBookRepository(
     suspend fun failNext(error: BookError = BookError.TemporaryFailure) {
         mutex.withLock { nextError = error }
     }
+
+    internal suspend fun failNextCoverUpload(failure: BookCoverUploadResult.Failure) {
+        mutex.withLock { nextCoverFailure = failure }
+    }
+
+    override suspend fun uploadBookCover(bookId: UUID, image: SelectedBookCover): BookCoverUploadResult =
+        mutex.withLock {
+            nextCoverFailure?.let {
+                nextCoverFailure = null
+                return@withLock it
+            }
+            val user = authRepository.currentSession()?.user
+                ?: return@withLock BookCoverUploadResult.ServerRejected(BookCoverServerError.InvalidSession)
+            if (user.role != UserRole.LIBRARIAN) {
+                return@withLock BookCoverUploadResult.ServerRejected(BookCoverServerError.Forbidden)
+            }
+            if (user.status != AccountStatus.ACTIVE) {
+                return@withLock BookCoverUploadResult.ServerRejected(BookCoverServerError.AccountNotApproved)
+            }
+            val book = booksById[bookId]?.takeIf { it.archivedAt == null }
+                ?: return@withLock BookCoverUploadResult.ServerRejected(BookCoverServerError.BookNotFound)
+            val coverUrl = "https://bookio.invalid/media/covers/${UUID.randomUUID()}.webp"
+            save(book.copy(summary = book.summary.copy(coverUrl = coverUrl), updatedAt = now()))
+            BookCoverUploadResult.Success
+        }
 
     override suspend fun listBooks(query: BookListQuery): BookResult<CatalogPage<BookSummary>> =
         catalogOperation(librarianOnly = query.archived) {
