@@ -204,7 +204,7 @@ class DefaultStudentRepositoryTest {
             }
             val auth = DefaultAuthRepository(AuthRemoteDataSource(client, ORIGIN), tokens, clock)
             assertTrue(auth.restoreSession() is RestoreSessionResult.Restored)
-            test(auth, DefaultStudentRepository(StudentRemoteDataSource(client, ORIGIN), auth), tokens)
+            test(auth, DefaultStudentRepository(StudentRemoteDataSource(client, ORIGIN), ProtectedRequests(auth)), tokens)
         }
     }
 

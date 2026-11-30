@@ -1,0 +1,408 @@
+package ru.bookio.bookio.data.repository
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.headersOf
+import java.io.IOException
+import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import ru.bookio.bookio.data.local.StoredToken
+import ru.bookio.bookio.data.local.TokenStore
+import ru.bookio.bookio.data.remote.AuthRemoteDataSource
+import ru.bookio.bookio.data.remote.BookRemoteDataSource
+import ru.bookio.bookio.data.remote.configureBookioClient
+import ru.bookio.bookio.di.CatalogDependencies
+import ru.bookio.bookio.domain.model.AccountStatus
+import ru.bookio.bookio.domain.model.BookReview
+import ru.bookio.bookio.domain.model.BookStock
+import ru.bookio.bookio.domain.model.CatalogPage
+import ru.bookio.bookio.domain.model.Genre
+import ru.bookio.bookio.domain.repository.AuthResult
+import ru.bookio.bookio.domain.repository.BookChange
+import ru.bookio.bookio.domain.repository.BookError
+import ru.bookio.bookio.domain.repository.BookListQuery
+import ru.bookio.bookio.domain.repository.BookResult
+import ru.bookio.bookio.domain.repository.CreateBookParams
+import ru.bookio.bookio.domain.repository.LoginParams
+import ru.bookio.bookio.domain.repository.RestoreSessionResult
+import ru.bookio.bookio.domain.repository.UpdateBookParams
+
+class DefaultBookRepositoryTest {
+    @Test fun listSendsSeparateGenreParametersAndMapsSummary() = runBlocking {
+        withCatalog({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v1/books", request.url.encodedPath)
+            assertEquals(
+                "search=Title&author=Alice&publisher=Press&year=2020" +
+                    "&genreId=$GENRE_ID&genreId=$OTHER_GENRE_ID&archived=true&limit=10&offset=5",
+                request.url.toString().substringAfter('?'),
+            )
+            json("""{"items":[{${summaryJson(reserved = 2, borrowed = 3)}}],"total":23,"limit":10,"offset":5}""")
+        }) { catalog, _, _ ->
+            val page = (catalog.listBooks(BookListQuery(
+                search = "Title", author = "Alice", publisher = "Press", year = 2020,
+                genreIds = setOf(GENRE_ID, OTHER_GENRE_ID), archived = true, limit = 10, offset = 5,
+            )) as BookResult.Success).value
+            assertEquals(CatalogPage(page.items, 23, 10, 5), page)
+            val book = page.items.single()
+            assertEquals(BOOK_ID, book.id)
+            assertEquals("Title", book.title)
+            assertEquals(listOf("Alice", "Bob"), book.authors)
+            assertEquals(listOf("Fiction"), book.genres)
+            assertEquals(BookStock(10, 2, 3, 5), book.stock)
+            assertNull(book.coverUrl)
+            assertNull(book.averageRating)
+            assertEquals(0, book.reviewCount)
+            assertTrue(book.acceptingReservations)
+        }
+    }
+
+    @Test fun genresSendPaginationAndMapPage() = runBlocking {
+        withCatalog({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v1/genres", request.url.encodedPath)
+            assertEquals("limit=5&offset=2", request.url.toString().substringAfter('?'))
+            json("""{"items":[{"id":"$GENRE_ID","name":"Fiction"}],"total":3,"limit":5,"offset":2}""")
+        }) { catalog, _, _ ->
+            assertEquals(
+                BookResult.Success(CatalogPage(listOf(Genre(GENRE_ID, "Fiction")), 3, 5, 2)),
+                catalog.listGenres(5, 2),
+            )
+        }
+    }
+
+    @Test fun createUsesAuthorAndGenreArraysAndDecodesNullableFields() = runBlocking {
+        withCatalog({ request ->
+            assertEquals(HttpMethod.Post, request.method)
+            assertEquals("/api/v1/books", request.url.encodedPath)
+            assertJsonBody(request, """
+                {"title":"Title","authors":["Alice","Bob"],"genres":["Fiction"],"publisher":"Press",
+                 "publicationYear":2020,"totalCopies":10,"acceptingReservations":true,
+                 "series":null,"description":null,"isbn":null}
+            """)
+            json(detailJson(), HttpStatusCode.Created)
+        }) { catalog, _, _ ->
+            val book = (catalog.createBook(CREATE) as BookResult.Success).value
+            assertEquals("Press", book.publisher)
+            assertEquals(2020, book.publicationYear)
+            assertEquals(NOW, book.createdAt)
+            assertEquals(NOW, book.updatedAt)
+            assertNull(book.series)
+            assertNull(book.description)
+            assertNull(book.isbn)
+            assertNull(book.archivedAt)
+            assertNull(book.myReview)
+            assertFalse(book.isFavorite)
+            assertFalse(book.canReview)
+        }
+    }
+
+    @Test fun patchDistinguishesAbsentFieldsAndExplicitNullAndPreservesFalseAndZero() = runBlocking {
+        withCatalog({ request ->
+            assertEquals(HttpMethod.Patch, request.method)
+            assertEquals("/api/v1/books/$BOOK_ID", request.url.encodedPath)
+            assertJsonBody(request, """
+                {"authors":["Bob","Alice"],"genres":["Drama"],"totalCopies":0,"acceptingReservations":false,
+                 "series":null,"description":"New description","isbn":null}
+            """)
+            json(detailJson())
+        }) { catalog, _, _ ->
+            val result = catalog.updateBook(BOOK_ID, UpdateBookParams(
+                authors = BookChange.Set(listOf("Bob", "Alice")),
+                genres = BookChange.Set(listOf("Drama")),
+                totalCopies = BookChange.Set(0),
+                acceptingReservations = BookChange.Set(false),
+                series = BookChange.Set(null),
+                description = BookChange.Set("New description"),
+                isbn = BookChange.Set(null),
+            ))
+            assertTrue(result is BookResult.Success)
+        }
+    }
+
+    @Test fun detailsMapPopulatedOptionalAndStudentFields() = runBlocking {
+        val review = """{"id":"$OTHER_GENRE_ID","author":"Alice","bookId":"$BOOK_ID","rating":5,
+            "text":"Review","createdAt":"$NOW","updatedAt":"$NOW"}"""
+        withCatalog({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v1/books/$BOOK_ID", request.url.encodedPath)
+            json(detailJson(
+                summary = summaryJson(coverUrl = "\"https://test.invalid/cover.webp\"", rating = 5.0, reviewCount = 1),
+                series = "\"Series\"",
+                description = "\"Description\"",
+                isFavorite = true,
+                canReview = true,
+                myReview = review,
+            ))
+        }, user = STUDENT) { catalog, _, _ ->
+            val book = (catalog.getBook(BOOK_ID) as BookResult.Success).value
+            assertEquals("https://test.invalid/cover.webp", book.summary.coverUrl)
+            assertEquals(5.0, book.summary.averageRating)
+            assertEquals(1, book.summary.reviewCount)
+            assertEquals("Series", book.series)
+            assertEquals("Description", book.description)
+            assertTrue(book.isFavorite)
+            assertTrue(book.canReview)
+            assertEquals(BookReview(OTHER_GENRE_ID, "Alice", BOOK_ID, 5, "Review", NOW, NOW), book.myReview)
+        }
+    }
+
+    @Test fun archiveConsumesNoContentAndRestoreReturnsSameCardWithReservationsOff() = runBlocking {
+        val requests = ArrayDeque(listOf(
+            HttpMethod.Delete to "/api/v1/books/$BOOK_ID",
+            HttpMethod.Get to "/api/v1/books/$BOOK_ID",
+            HttpMethod.Post to "/api/v1/books/$BOOK_ID/restore",
+        ))
+        withCatalog({ request ->
+            assertEquals(requests.removeFirst(), request.method to request.url.encodedPath)
+            when (request.method) {
+                HttpMethod.Delete -> respond("", HttpStatusCode.NoContent)
+                HttpMethod.Get -> json(detailJson(
+                    summary = summaryJson(accepting = false), archivedAt = "\"$NOW\"", isbn = "\"$ISBN\"",
+                ))
+                else -> json(detailJson(summary = summaryJson(accepting = false), isbn = "\"$ISBN\""))
+            }
+        }) { catalog, _, _ ->
+            assertEquals(BookResult.Success(Unit), catalog.archiveBook(BOOK_ID))
+            val archived = (catalog.getBook(BOOK_ID) as BookResult.Success).value
+            assertEquals(NOW, archived.archivedAt)
+            assertFalse(archived.summary.acceptingReservations)
+            val restored = (catalog.restoreBook(BOOK_ID) as BookResult.Success).value
+            assertEquals(archived.copy(archivedAt = null), restored)
+            assertEquals(BOOK_ID, restored.summary.id)
+            assertEquals(ISBN, restored.isbn)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test fun isbnConflictKeepsCardIdAndArchiveFlagForCreateAndPatch() = runBlocking {
+        withCatalog({ request ->
+            if (request.method == HttpMethod.Get) {
+                assertEquals("/api/v1/books/$BOOK_ID", request.url.encodedPath)
+                json(detailJson(summary = summaryJson(accepting = false), archivedAt = "\"$NOW\"", isbn = "\"$ISBN\""))
+            } else {
+                val archived = request.method == HttpMethod.Post
+                apiError(HttpStatusCode.Conflict, "ISBN_ALREADY_EXISTS", """{"bookId":"$BOOK_ID","archived":$archived}""")
+            }
+        }) { catalog, _, _ ->
+            val creation = catalog.createBook(CREATE.copy(isbn = ISBN)) as BookResult.Failure
+            val conflict = creation.error as BookError.IsbnAlreadyExists
+            assertEquals(BookError.IsbnAlreadyExists(BOOK_ID, archived = true), conflict)
+            val existing = (catalog.getBook(conflict.bookId) as BookResult.Success).value
+            assertEquals(ISBN, existing.isbn)
+            assertEquals(NOW, existing.archivedAt)
+            assertEquals(
+                BookResult.Failure(BookError.IsbnAlreadyExists(BOOK_ID, archived = false)),
+                catalog.updateBook(OTHER_GENRE_ID, UpdateBookParams(isbn = BookChange.Set(ISBN))),
+            )
+        }
+    }
+
+    @Test fun mapsBusinessConflictsAndRejectsMalformedIsbnDetails() = runBlocking {
+        val cases = listOf(
+            Triple("STOCK_BELOW_COMMITTED", "{}", BookError.StockBelowCommitted),
+            Triple("BOOK_HAS_ACTIVE_RESERVATIONS", "{}", BookError.BookHasActiveReservations),
+            Triple("ISBN_ALREADY_EXISTS", """{"bookId":"$BOOK_ID","archived":"true"}""", BookError.Unknown),
+            Triple("ISBN_ALREADY_EXISTS", """{"bookId":"invalid","archived":true}""", BookError.Unknown),
+        )
+        for ((code, details, expected) in cases) {
+            withCatalog({ apiError(HttpStatusCode.Conflict, code, details) }) { catalog, _, _ ->
+                val result = if (code == "BOOK_HAS_ACTIVE_RESERVATIONS") {
+                    catalog.archiveBook(BOOK_ID)
+                } else {
+                    catalog.updateBook(BOOK_ID, UpdateBookParams(totalCopies = BookChange.Set(0)))
+                }
+                assertEquals(BookResult.Failure(expected), result)
+            }
+        }
+    }
+
+    @Test fun networkAndServerFailuresKeepTheSession() = runBlocking {
+        withCatalog({ request ->
+            if (request.method == HttpMethod.Get) throw IOException("Disconnected")
+            respond("Bad gateway", HttpStatusCode.BadGateway)
+        }) { catalog, auth, tokens ->
+            val expected = BookResult.Failure(BookError.TemporaryFailure)
+            assertEquals(expected, catalog.listBooks())
+            assertEquals(expected, catalog.createBook(CREATE))
+            assertEquals(TOKEN, auth.currentSession()?.accessToken)
+            assertEquals(TOKEN, tokens.value?.accessToken)
+        }
+    }
+
+    @Test fun invalidSessionClearsOnlyOnMatchingCodeAndStopsFurtherRequests() = runBlocking {
+        var requests = 0
+        withCatalog({
+            val code = if (++requests == 1) "INVALID_CREDENTIALS" else "INVALID_SESSION"
+            apiError(HttpStatusCode.Unauthorized, code)
+        }) { catalog, auth, tokens ->
+            assertEquals(BookResult.Failure(BookError.Unknown), catalog.listBooks())
+            assertEquals(TOKEN, auth.currentSession()?.accessToken)
+            val expected = BookResult.Failure(BookError.InvalidSession)
+            assertEquals(expected, catalog.listBooks())
+            assertNull(auth.currentSession())
+            assertNull(tokens.value)
+            assertEquals(expected, catalog.listBooks())
+            assertEquals(2, requests)
+        }
+    }
+
+    @Test fun delayedInvalidSessionResponseKeepsNewSession() = runBlocking {
+        val requested = CompletableDeferred<Unit>()
+        val signedIn = CompletableDeferred<Unit>()
+        withCatalog({ request ->
+            if (request.url.encodedPath == "/api/v1/auth/login") {
+                json("""{"accessToken":"$NEW_TOKEN","tokenType":"Bearer","expiresAt":"$EXPIRES","user":$STUDENT}""")
+            } else {
+                requested.complete(Unit)
+                signedIn.await()
+                apiError(HttpStatusCode.Unauthorized, "INVALID_SESSION")
+            }
+        }) { catalog, auth, tokens ->
+            val result = async { catalog.getBook(BOOK_ID) }
+            requested.await()
+            try {
+                assertTrue(auth.login(LoginParams("student", "password")) is AuthResult.Success)
+            } finally {
+                signedIn.complete(Unit)
+            }
+            assertEquals(BookResult.Failure(BookError.InvalidSession), result.await())
+            assertEquals(NEW_TOKEN, auth.currentSession()?.accessToken)
+            assertEquals(NEW_TOKEN, tokens.value?.accessToken)
+        }
+    }
+
+    @Test fun accountNotApprovedRefreshesPendingAndRejectedStatuses() = runBlocking {
+        for (status in listOf(AccountStatus.PENDING, AccountStatus.REJECTED)) {
+            var refreshes = 0
+            withCatalog({ request ->
+                if (request.url.encodedPath == "/api/v1/auth/me") {
+                    refreshes++
+                    json(STUDENT.replace("ACTIVE", status.name))
+                } else {
+                    apiError(HttpStatusCode.Forbidden, "ACCOUNT_NOT_APPROVED")
+                }
+            }, user = STUDENT) { catalog, auth, tokens ->
+                assertEquals(BookResult.Failure(BookError.AccountNotApproved), catalog.listGenres())
+                assertEquals(1, refreshes)
+                assertEquals(status, auth.currentSession()?.user?.status)
+                assertEquals(TOKEN, tokens.value?.accessToken)
+            }
+        }
+    }
+
+    private suspend fun withCatalog(
+        handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+        user: String = LIBRARIAN,
+        test: suspend (CatalogDependencies, DefaultAuthRepository, MemoryTokenStore) -> Unit,
+    ) {
+        var restoring = true
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath != "/api/v1/auth/login") {
+                assertEquals("Bearer $TOKEN", request.headers[HttpHeaders.Authorization])
+            }
+            if (restoring) {
+                assertEquals("/api/v1/auth/me", request.url.encodedPath)
+                restoring = false
+                json(user)
+            } else {
+                handler(request)
+            }
+        }
+        val tokens = MemoryTokenStore()
+        HttpClient(engine) { configureBookioClient() }.use { client ->
+            val auth = DefaultAuthRepository(AuthRemoteDataSource(client, ORIGIN), tokens, object : Clock {
+                override fun now() = NOW
+            })
+            assertTrue(auth.restoreSession() is RestoreSessionResult.Restored)
+            val books = DefaultBookRepository(BookRemoteDataSource(client, ORIGIN), ProtectedRequests(auth))
+            test(CatalogDependencies(books), auth, tokens)
+        }
+    }
+
+    private fun assertJsonBody(request: HttpRequestData, expected: String) {
+        val body = request.body as OutgoingContent.ByteArrayContent
+        assertEquals(ContentType.Application.Json, body.contentType?.withoutParameters())
+        assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(body.bytes().decodeToString()))
+    }
+
+    private fun MockRequestHandleScope.json(body: String, status: HttpStatusCode = HttpStatusCode.OK) =
+        respond(body, status, headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))
+
+    private fun MockRequestHandleScope.apiError(status: HttpStatusCode, code: String, details: String = "{}") =
+        json("""{"error":{"code":"$code","message":"Display text","details":$details}}""", status)
+
+    private fun detailJson(
+        summary: String = summaryJson(),
+        archivedAt: String = "null",
+        isbn: String = "null",
+        series: String = "null",
+        description: String = "null",
+        isFavorite: Boolean = false,
+        canReview: Boolean = false,
+        myReview: String = "null",
+    ) = """
+        {$summary,
+         "publisher":"Press","publicationYear":2020,"series":$series,"description":$description,"isbn":$isbn,
+         "createdAt":"$NOW","updatedAt":"$NOW","archivedAt":$archivedAt,
+         "isFavorite":$isFavorite,"canReview":$canReview,"myReview":$myReview}
+    """.trimIndent()
+
+    private fun summaryJson(
+        accepting: Boolean = true,
+        coverUrl: String = "null",
+        rating: Double? = null,
+        reviewCount: Int = 0,
+        reserved: Int = 0,
+        borrowed: Int = 0,
+    ) = """
+        "id":"$BOOK_ID","title":"Title","authors":["Alice","Bob"],"genres":["Fiction"],"coverUrl":$coverUrl,
+        "averageRating":$rating,"reviewCount":$reviewCount,"totalCopies":10,"reservedCopies":$reserved,
+        "borrowedCopies":$borrowed,"availableCopies":${10 - reserved - borrowed},"acceptingReservations":$accepting
+    """.trimIndent()
+
+    private class MemoryTokenStore : TokenStore {
+        var value: StoredToken? = StoredToken(TOKEN, EXPIRES)
+        override suspend fun read() = value
+        override suspend fun write(token: StoredToken) { value = token }
+        override suspend fun clear() { value = null }
+    }
+
+    private companion object {
+        const val ORIGIN = "https://test.invalid"
+        const val ISBN = "9780306406157"
+        val BOOK_ID: UUID = UUID.fromString("20000000-0000-4000-8000-000000000001")
+        val GENRE_ID: UUID = UUID.fromString("20000000-0000-4000-8000-000000000002")
+        val OTHER_GENRE_ID: UUID = UUID.fromString("20000000-0000-4000-8000-000000000003")
+        val TOKEN = "a".repeat(43)
+        val NEW_TOKEN = "b".repeat(43)
+        val NOW = Instant.parse("2026-11-29T12:00:00Z")
+        val EXPIRES = Instant.parse("2026-12-29T12:00:00Z")
+        const val STUDENT = """{"id":"20000000-0000-4000-8000-000000000004","login":"student",
+            "lastName":"Ivanov","firstName":"Ivan","middleName":null,"grade":8,"classLetter":"А",
+            "role":"STUDENT","status":"ACTIVE"}"""
+        const val LIBRARIAN = """{"id":"20000000-0000-4000-8000-000000000005","login":"librarian",
+            "lastName":"Petrova","firstName":"Anna","middleName":null,"grade":null,"classLetter":null,
+            "role":"LIBRARIAN","status":"ACTIVE"}"""
+        val CREATE = CreateBookParams("Title", listOf("Alice", "Bob"), listOf("Fiction"), "Press", 2020, 10, true)
+    }
+}

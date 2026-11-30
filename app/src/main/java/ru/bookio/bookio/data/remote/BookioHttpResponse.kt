@@ -7,6 +7,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.ContentConvertException
 import java.io.IOException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 internal suspend fun <T> request(
     expectedStatus: HttpStatusCode,
@@ -18,7 +19,8 @@ internal suspend fun <T> request(
         val response = send()
         status = response.status.value
         if (response.status != expectedStatus) {
-            throw RemoteApiFailure(status, response.body<ErrorResponse>().error.code)
+            val error = response.body<ErrorResponse>().error
+            throw RemoteApiFailure(status, error.code, details = error.details)
         }
         return response.decode()
     } catch (_: IOException) {
@@ -35,14 +37,18 @@ internal suspend fun <T> request(
 @Serializable
 private class ErrorResponse(val error: ApiError) {
     @Serializable
-    class ApiError(val code: String)
+    class ApiError(val code: String, val details: JsonElement? = null)
 }
 
 internal class RemoteApiFailure(
     val httpStatus: Int?,
     val apiCode: String? = null,
     val networkFailure: Boolean = false,
+    val details: JsonElement? = null,
 ) : Exception() {
+    val isInvalidSession: Boolean get() = httpStatus == 401 && apiCode == "INVALID_SESSION"
+    val isAccountNotApproved: Boolean get() = httpStatus == 403 && apiCode == "ACCOUNT_NOT_APPROVED"
+
     val isTemporary: Boolean
         get() = networkFailure || httpStatus in 500..599 || (httpStatus in 400..499 && apiCode == "RATE_LIMITED")
 }

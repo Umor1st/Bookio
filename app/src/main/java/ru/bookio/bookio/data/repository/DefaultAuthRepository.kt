@@ -102,7 +102,7 @@ internal class DefaultAuthRepository(
                         ?: RestoreSessionResult.NoSession
                 }
                 val failure = response.exceptionOrNull()
-                if (failure is RemoteApiFailure && failure.httpStatus == 401 && failure.apiCode == "INVALID_SESSION") {
+                if (failure is RemoteApiFailure && failure.isInvalidSession) {
                     return@withLock forgetSession()
                 }
                 val user = response.getOrNull() ?: return@withLock RestoreSessionResult.RetryableFailure
