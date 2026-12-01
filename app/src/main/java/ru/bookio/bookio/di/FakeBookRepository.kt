@@ -26,11 +26,18 @@ import ru.bookio.bookio.domain.repository.ReservationResult
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.UpdateBookParams
 
-class FakeBookRepository(
+class FakeBookRepository internal constructor(
     private val authRepository: AuthRepository,
     books: List<BookDetail> = defaultFakeBooks(),
-    private val now: () -> Instant = { Clock.System.now() },
+    private val now: () -> Instant,
+    private val refreshReservations: suspend () -> Unit,
 ) : BookRepository, BookCoverRepository {
+    constructor(
+        authRepository: AuthRepository,
+        books: List<BookDetail> = defaultFakeBooks(),
+        now: () -> Instant = { Clock.System.now() },
+    ) : this(authRepository, books, now, {})
+
     private val booksById = books.associateBy { it.summary.id }.toMutableMap()
     private val genresByName = mutableMapOf<String, Genre>()
     private val mutex = Mutex()
@@ -68,6 +75,20 @@ class FakeBookRepository(
             )
             booksById[bookId] = current.copy(summary = summary.copy(stock = reserved))
         }
+        result
+    }
+
+    internal suspend fun <T> releaseCopy(bookId: UUID, close: (BookDetail) -> T): T = mutex.withLock {
+        val book = booksById.getValue(bookId)
+        val summary = book.summary
+        val stock = summary.stock
+        val released = stock.copy(
+            reservedCopies = stock.reservedCopies - 1,
+            availableCopies = stock.availableCopies + 1,
+        )
+        val updated = book.copy(summary = summary.copy(stock = released))
+        val result = close(updated)
+        booksById[bookId] = updated
         result
     }
 
@@ -240,18 +261,22 @@ class FakeBookRepository(
     private suspend fun <T> catalogOperation(
         librarianOnly: Boolean = false,
         action: (UserRole) -> BookResult<T>,
-    ): BookResult<T> = mutex.withLock {
-        nextError?.let {
-            nextError = null
-            return@withLock failure(it)
-        }
-        val user = authRepository.currentSession()?.user ?: return@withLock failure(BookError.InvalidSession)
-        if (librarianOnly && user.role != UserRole.LIBRARIAN) return@withLock failure(BookError.Forbidden)
-        if (user.status != AccountStatus.ACTIVE) return@withLock failure(BookError.AccountNotApproved)
-        try {
-            action(user.role)
-        } catch (_: InvalidBookData) {
-            failure(BookError.InvalidData)
+    ): BookResult<T> {
+        // Reservation changes acquire the reservation lock before the book lock.
+        refreshReservations()
+        return mutex.withLock {
+            nextError?.let {
+                nextError = null
+                return@withLock failure(it)
+            }
+            val user = authRepository.currentSession()?.user ?: return@withLock failure(BookError.InvalidSession)
+            if (librarianOnly && user.role != UserRole.LIBRARIAN) return@withLock failure(BookError.Forbidden)
+            if (user.status != AccountStatus.ACTIVE) return@withLock failure(BookError.AccountNotApproved)
+            try {
+                action(user.role)
+            } catch (_: InvalidBookData) {
+                failure(BookError.InvalidData)
+            }
         }
     }
 

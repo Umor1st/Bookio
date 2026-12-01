@@ -1,6 +1,9 @@
 package ru.bookio.bookio.di
 
 import java.util.UUID
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -11,12 +14,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.bookio.bookio.domain.model.BookForReservation
 import ru.bookio.bookio.domain.model.BookStock
+import ru.bookio.bookio.domain.model.CloseReason
 import ru.bookio.bookio.domain.model.LibrarianReservation
 import ru.bookio.bookio.domain.model.LoanDuration
 import ru.bookio.bookio.domain.model.ReservationGroup
 import ru.bookio.bookio.domain.model.ReservationPage
 import ru.bookio.bookio.domain.model.ReservationStatus
 import ru.bookio.bookio.domain.model.StudentBrief
+import ru.bookio.bookio.domain.model.StudentReservation
+import ru.bookio.bookio.domain.repository.ApproveReservationParams
 import ru.bookio.bookio.domain.repository.AuthResult
 import ru.bookio.bookio.domain.repository.BookChange.Set
 import ru.bookio.bookio.domain.repository.BookResult
@@ -24,6 +30,7 @@ import ru.bookio.bookio.domain.repository.CreateReservationParams
 import ru.bookio.bookio.domain.repository.LibrarianReservationsQuery
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.MyReservationsQuery
+import ru.bookio.bookio.domain.repository.RejectReservationParams
 import ru.bookio.bookio.domain.repository.ReservationError
 import ru.bookio.bookio.domain.repository.ReservationResult
 import ru.bookio.bookio.domain.repository.UpdateBookParams
@@ -32,8 +39,10 @@ class FakeReservationRepositoryTest {
     private val firstStudent = defaultFakeUsers().first { it.login == "student" }
     private val secondStudent = firstStudent.copy(id = "10000000-0000-4000-8000-000000000005", login = "another")
     private val auth = FakeAuthRepository(defaultFakeUsers() + secondStudent)
-    private val dependencies = FakeCatalogDependencies(auth)
+    private var time = Instant.parse("2026-12-01T10:00:00Z")
+    private val dependencies = FakeCatalogDependencies(auth, now = { time })
     private val reservations = dependencies.reservations
+    private val decisions = dependencies.reservationDecisions
     private val catalog = dependencies.catalog
     private val books = defaultFakeBooks()
     private val available = books[0].summary
@@ -144,6 +153,137 @@ class FakeReservationRepositoryTest {
         assertEquals(failure(ReservationError.BOOK_NOT_FOUND), overdue.createReservation(params(archived.id)))
         assertTrue(success(overdue.listMyReservations()).items.isEmpty())
     }
+
+    @Test fun approvesEitherDurationAndReturnsTheUpdatedReservation() = runBlocking {
+        for (duration in LoanDuration.entries) {
+            login(if (duration == LoanDuration.DAYS_14) "student" else "another")
+            val requested = LoanDuration.entries.single { it != duration }
+            val created = success(reservations.createReservation(params(available.id, requested))).reservation
+            login("librarian")
+            val approval = ApproveReservationParams(created.id, duration)
+            val approved = success(decisions.approveReservation(approval))
+            assertEquals(
+                created.copy(
+                    status = ReservationStatus.APPROVED,
+                    approvedDurationDays = duration,
+                    approvedAt = time,
+                    pickupDeadlineAt = time + 72.hours,
+                ),
+                approved.reservation,
+            )
+            assertEquals(approved, success(reservations.getReservation(created.id)))
+            assertTrue(approved in success(reservations.listReservations()).items)
+            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), decisions.approveReservation(approval))
+        }
+        assertEquals(2, stock().reservedCopies)
+    }
+
+    @Test fun rejectsWithTrimmedOptionalReasonAndReleasesStock() = runBlocking {
+        for ((input, expected) in listOf("  Нет экземпляра  " to "Нет экземпляра", null to null, " \t" to null)) {
+            login("student")
+            val created = success(reservations.createReservation(params(available.id))).reservation
+            login("librarian")
+            val tooLong = RejectReservationParams(created.id, "x".repeat(501))
+            assertEquals(failure(ReservationError.INVALID_DATA), decisions.rejectReservation(tooLong))
+            assertEquals(1, stock().reservedCopies)
+
+            val rejection = if (input == null) RejectReservationParams(created.id) else RejectReservationParams(created.id, input)
+            val rejected = success(decisions.rejectReservation(rejection))
+            assertEquals(
+                created.copy(status = ReservationStatus.REJECTED, closedAt = time, rejectionReason = expected),
+                rejected.reservation,
+            )
+            assertEquals(rejected, success(reservations.getReservation(created.id)))
+            assertTrue(success(reservations.listReservations()).items.isEmpty())
+            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), decisions.rejectReservation(rejection))
+        }
+        assertEquals(BookStock(3), stock())
+    }
+
+    @Test fun cancelsAsOwnerAndLibrarianPreservingApprovalFields() = runBlocking {
+        login("student")
+        val first = success(reservations.createReservation(params(available.id))).reservation
+        val studentCancellation = success(decisions.cancelReservation(first.id))
+        assertEquals(
+            StudentReservation(first.copy(
+                status = ReservationStatus.COMPLETED,
+                closedAt = time,
+                closeReason = CloseReason.CANCELLED_BY_STUDENT,
+            )),
+            studentCancellation,
+        )
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), decisions.cancelReservation(first.id))
+        assertEquals(
+            listOf(studentCancellation),
+            success(reservations.listMyReservations(MyReservationsQuery(ReservationGroup.COMPLETED))).items,
+        )
+
+        val second = success(reservations.createReservation(params(available.id))).reservation
+        login("librarian")
+        val approved = success(decisions.approveReservation(ApproveReservationParams(second.id, LoanDuration.DAYS_28)))
+        time = checkNotNull(approved.reservation.pickupDeadlineAt) - 1.nanoseconds
+        val librarianCancellation = success(decisions.cancelReservation(second.id))
+        assertEquals(
+            approved.copy(reservation = approved.reservation.copy(
+                status = ReservationStatus.COMPLETED,
+                closedAt = time,
+                closeReason = CloseReason.CANCELLED_BY_LIBRARIAN,
+            )),
+            librarianCancellation,
+        )
+        assertEquals(BookStock(3), stock())
+    }
+
+    @Test fun expiresAtPickupDeadlineAndReturnsConflictOnEveryCancellationAttempt() = runBlocking {
+        login("student")
+        val id = success(reservations.createReservation(params(available.id))).reservation.id
+        login("librarian")
+        val approved = success(decisions.approveReservation(ApproveReservationParams(id, LoanDuration.DAYS_14)))
+        time = checkNotNull(approved.reservation.pickupDeadlineAt)
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), decisions.cancelReservation(id))
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), decisions.cancelReservation(id))
+
+        val expired = approved.reservation.copy(
+            status = ReservationStatus.COMPLETED,
+            closedAt = time,
+            closeReason = CloseReason.PICKUP_EXPIRED,
+        )
+        assertEquals(approved.copy(reservation = expired), success(reservations.getReservation(id)))
+        assertTrue(success(reservations.listReservations()).items.isEmpty())
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), decisions.rejectReservation(RejectReservationParams(id)))
+        login("student")
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), decisions.cancelReservation(id))
+        assertEquals(
+            listOf(StudentReservation(expired)),
+            success(reservations.listMyReservations(MyReservationsQuery(ReservationGroup.COMPLETED))).items,
+        )
+        assertEquals(BookStock(3), stock())
+        assertTrue(reservations.createReservation(params(available.id)) is ReservationResult.Success)
+    }
+
+    @Test fun refreshesExpiredStockBeforeCatalogOperationsAndChecksDecisionAccess() = runBlocking {
+        val approveMissing = ApproveReservationParams(UUID(0, 1), LoanDuration.DAYS_14)
+        assertEquals(failure(ReservationError.INVALID_SESSION), decisions.approveReservation(approveMissing))
+        login("pending")
+        assertEquals(failure(ReservationError.ACCOUNT_NOT_APPROVED), decisions.cancelReservation(approveMissing.reservationId))
+        login("student")
+        val id = success(reservations.createReservation(params(available.id))).reservation.id
+        val approve = approveMissing.copy(reservationId = id)
+        assertEquals(failure(ReservationError.FORBIDDEN), decisions.approveReservation(approve))
+        assertEquals(failure(ReservationError.FORBIDDEN), decisions.rejectReservation(RejectReservationParams(id)))
+        login("another")
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), decisions.cancelReservation(id))
+        login("librarian")
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), decisions.approveReservation(approveMissing))
+        success(decisions.approveReservation(approve))
+        time += 72.hours
+        assertTrue(catalog.archiveBook(available.id) is BookResult.Success)
+        val expired = success(reservations.getReservation(id)).reservation
+        assertEquals(CloseReason.PICKUP_EXPIRED, expired.closeReason)
+        assertTrue(expired.book.archived)
+    }
+
+    private suspend fun stock() = (catalog.getBook(available.id) as BookResult.Success).value.summary.stock
 
     private suspend fun login(login: String) {
         assertTrue(auth.login(LoginParams(login, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)

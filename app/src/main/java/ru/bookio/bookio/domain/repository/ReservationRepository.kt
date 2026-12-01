@@ -11,6 +11,10 @@ import ru.bookio.bookio.domain.model.StudentReservation
 
 data class CreateReservationParams(val bookId: UUID, val requestedDurationDays: LoanDuration)
 
+data class ApproveReservationParams(val reservationId: UUID, val approvedDurationDays: LoanDuration)
+
+data class RejectReservationParams(val reservationId: UUID, val reason: String? = null)
+
 data class MyReservationsQuery(
     val group: ReservationGroup = ReservationGroup.ACTIVE,
     val limit: Int = 20,
@@ -40,6 +44,8 @@ enum class ReservationError {
     ACTIVE_RESERVATION_EXISTS,
     BOOK_NOT_ACCEPTING_RESERVATIONS,
     NO_AVAILABLE_COPIES,
+    INVALID_RESERVATION_STATE,
+    PICKUP_EXPIRED,
     TEMPORARY_FAILURE,
     UNKNOWN,
 }
@@ -55,4 +61,10 @@ interface ReservationReader {
     ): ReservationResult<ReservationPage<LibrarianReservation>>
 
     suspend fun getReservation(reservationId: UUID): ReservationResult<ReservationDetails>
+}
+
+interface ReservationDecisions {
+    suspend fun approveReservation(params: ApproveReservationParams): ReservationResult<LibrarianReservation>
+    suspend fun rejectReservation(params: RejectReservationParams): ReservationResult<LibrarianReservation>
+    suspend fun cancelReservation(reservationId: UUID): ReservationResult<ReservationDetails>
 }
