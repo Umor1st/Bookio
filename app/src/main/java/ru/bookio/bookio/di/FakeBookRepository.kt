@@ -22,6 +22,7 @@ import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookRepository
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.CreateBookParams
+import ru.bookio.bookio.domain.repository.ReservationResult
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.UpdateBookParams
 
@@ -46,6 +47,28 @@ class FakeBookRepository(
 
     internal suspend fun failNextCoverUpload(failure: BookCoverUploadResult.Failure) {
         mutex.withLock { nextCoverFailure = failure }
+    }
+
+    internal suspend fun reservationBook(bookId: UUID): BookDetail =
+        mutex.withLock { booksById.getValue(bookId) }
+
+    internal suspend fun <T> reserveCopy(
+        bookId: UUID,
+        create: (BookDetail?) -> ReservationResult<T>,
+    ): ReservationResult<T> = mutex.withLock {
+        val book = booksById[bookId]?.takeIf { it.archivedAt == null }
+        val result = create(book)
+        if (result is ReservationResult.Success) {
+            val current = checkNotNull(book)
+            val summary = current.summary
+            val stock = summary.stock
+            val reserved = stock.copy(
+                reservedCopies = stock.reservedCopies + 1,
+                availableCopies = stock.availableCopies - 1,
+            )
+            booksById[bookId] = current.copy(summary = summary.copy(stock = reserved))
+        }
+        result
     }
 
     override suspend fun uploadBookCover(bookId: UUID, image: SelectedBookCover): BookCoverUploadResult =
