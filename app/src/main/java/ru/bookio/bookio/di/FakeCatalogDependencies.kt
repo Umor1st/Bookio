@@ -1,6 +1,8 @@
 package ru.bookio.bookio.di
 
 import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Instant
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.BookCoverUploadResult
 import ru.bookio.bookio.domain.usecase.UploadBookCover
@@ -8,13 +10,19 @@ import ru.bookio.bookio.domain.usecase.UploadBookCover
 class FakeCatalogDependencies(
     authRepository: AuthRepository,
     overdueStudentIds: Set<UUID> = emptySet(),
+    now: () -> Instant = { Clock.System.now() },
 ) {
-    private val repository = FakeBookRepository(authRepository)
-    private val reservationRepository = FakeReservationRepository(authRepository, repository, overdueStudentIds)
+    private val repository = FakeBookRepository(authRepository, now = now, refreshReservations = ::refreshReservations)
+    private val reservationRepository = FakeReservationRepository(authRepository, repository, overdueStudentIds, now)
 
     val catalog = CatalogDependencies(repository)
     val uploadBookCover = UploadBookCover(repository)
     val reservations = ReservationDependencies(reservationRepository, reservationRepository)
+    val reservationDecisions = ReservationDecisionDependencies(reservationRepository)
+
+    private suspend fun refreshReservations() {
+        reservationRepository.refreshExpiration()
+    }
 
     suspend fun failNextCoverUpload(failure: BookCoverUploadResult.Failure) {
         repository.failNextCoverUpload(failure)

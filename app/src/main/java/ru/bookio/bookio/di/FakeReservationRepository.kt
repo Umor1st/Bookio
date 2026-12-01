@@ -2,12 +2,14 @@ package ru.bookio.bookio.di
 
 import java.util.UUID
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.BookDetail
 import ru.bookio.bookio.domain.model.BookForReservation
+import ru.bookio.bookio.domain.model.CloseReason
 import ru.bookio.bookio.domain.model.LibrarianReservation
 import ru.bookio.bookio.domain.model.Reservation
 import ru.bookio.bookio.domain.model.ReservationDetails
@@ -18,11 +20,14 @@ import ru.bookio.bookio.domain.model.StudentBrief
 import ru.bookio.bookio.domain.model.StudentReservation
 import ru.bookio.bookio.domain.model.User
 import ru.bookio.bookio.domain.model.UserRole
+import ru.bookio.bookio.domain.repository.ApproveReservationParams
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.CreateReservationParams
 import ru.bookio.bookio.domain.repository.LibrarianReservationsQuery
 import ru.bookio.bookio.domain.repository.MyReservationsQuery
+import ru.bookio.bookio.domain.repository.RejectReservationParams
 import ru.bookio.bookio.domain.repository.ReservationCreator
+import ru.bookio.bookio.domain.repository.ReservationDecisions
 import ru.bookio.bookio.domain.repository.ReservationError
 import ru.bookio.bookio.domain.repository.ReservationReader
 import ru.bookio.bookio.domain.repository.ReservationResult
@@ -32,7 +37,7 @@ internal class FakeReservationRepository(
     private val books: FakeBookRepository,
     overdueStudentIds: Set<UUID>,
     private val now: () -> Instant = { Clock.System.now() },
-) : ReservationCreator, ReservationReader {
+) : ReservationCreator, ReservationReader, ReservationDecisions {
     private data class Entry(val reservation: Reservation, val student: StudentBrief)
 
     private val overdueStudents = overdueStudentIds.toSet()
@@ -40,7 +45,7 @@ internal class FakeReservationRepository(
     private val mutex = Mutex()
 
     override suspend fun createReservation(params: CreateReservationParams): ReservationResult<StudentReservation> =
-        operation(UserRole.STUDENT) { user ->
+        operation(UserRole.STUDENT) { user, time ->
             val student = user.toStudentBrief()
             books.reserveCopy(params.bookId) { book ->
                 when {
@@ -58,7 +63,7 @@ internal class FakeReservationRepository(
                             book = book.toBookForReservation(),
                             status = ReservationStatus.PROCESSING,
                             requestedDurationDays = params.requestedDurationDays,
-                            createdAt = now(),
+                            createdAt = time,
                         )
                         entries[reservation.id] = Entry(reservation, student)
                         ReservationResult.Success(StudentReservation(reservation))
@@ -68,7 +73,7 @@ internal class FakeReservationRepository(
         }
 
     override suspend fun listMyReservations(query: MyReservationsQuery): ReservationResult<ReservationPage<StudentReservation>> =
-        operation(UserRole.STUDENT) { user ->
+        operation(UserRole.STUDENT) { user, _ ->
             val studentId = UUID.fromString(user.id)
             val active = query.group == ReservationGroup.ACTIVE
             page(query.limit, query.offset, matching = {
@@ -78,7 +83,7 @@ internal class FakeReservationRepository(
 
     override suspend fun listReservations(
         query: LibrarianReservationsQuery,
-    ): ReservationResult<ReservationPage<LibrarianReservation>> = operation(UserRole.LIBRARIAN) {
+    ): ReservationResult<ReservationPage<LibrarianReservation>> = operation(UserRole.LIBRARIAN) { _, _ ->
         page(query.limit, query.offset, matching = {
             val status = it.reservation.status
             query.status?.let { requested -> requested == status } ?: status.isActive
@@ -86,29 +91,109 @@ internal class FakeReservationRepository(
     }
 
     override suspend fun getReservation(reservationId: UUID): ReservationResult<ReservationDetails> =
-        operation { user ->
-            val entry = entries[reservationId] ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
-            when (user.role) {
-                UserRole.STUDENT -> {
-                    if (entry.student.id != UUID.fromString(user.id)) {
-                        return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
-                    }
-                    ReservationResult.Success(StudentReservation(entry.withCurrentBook()))
-                }
-                UserRole.LIBRARIAN -> ReservationResult.Success(
-                    LibrarianReservation(entry.withCurrentBook(), entry.student),
-                )
+        operation { user, _ ->
+            val entry = visibleEntry(reservationId, user)
+                ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
+            ReservationResult.Success(entry.copy(reservation = entry.withCurrentBook()).detailsFor(user.role))
+        }
+
+    override suspend fun approveReservation(params: ApproveReservationParams): ReservationResult<LibrarianReservation> =
+        operation(UserRole.LIBRARIAN) { _, time ->
+            val entry = entries[params.reservationId]
+                ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
+            if (entry.reservation.status != ReservationStatus.PROCESSING) {
+                return@operation failure(ReservationError.INVALID_RESERVATION_STATE)
+            }
+            val approved = entry.withCurrentBook().copy(
+                status = ReservationStatus.APPROVED,
+                approvedDurationDays = params.approvedDurationDays,
+                approvedAt = time,
+                pickupDeadlineAt = time + 72.hours,
+            )
+            entries[approved.id] = entry.copy(reservation = approved)
+            ReservationResult.Success(LibrarianReservation(approved, entry.student))
+        }
+
+    override suspend fun rejectReservation(params: RejectReservationParams): ReservationResult<LibrarianReservation> =
+        operation(UserRole.LIBRARIAN) { _, time ->
+            val reason = params.reason?.trim()?.takeIf { it.isNotEmpty() }
+            if (reason != null && reason.codePointCount(0, reason.length) > 500) {
+                return@operation failure(ReservationError.INVALID_DATA)
+            }
+            val entry = entries[params.reservationId]
+                ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
+            if (entry.reservation.status != ReservationStatus.PROCESSING) {
+                return@operation failure(ReservationError.INVALID_RESERVATION_STATE)
+            }
+            val rejected = entry.reservation.copy(
+                status = ReservationStatus.REJECTED,
+                closedAt = time,
+                rejectionReason = reason,
+            )
+            val updated = close(entry, rejected)
+            ReservationResult.Success(LibrarianReservation(updated.reservation, updated.student))
+        }
+
+    override suspend fun cancelReservation(reservationId: UUID): ReservationResult<ReservationDetails> =
+        operation { user, time ->
+            val entry = visibleEntry(reservationId, user)
+                ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
+            val reservation = entry.reservation
+            if (reservation.closeReason == CloseReason.PICKUP_EXPIRED) {
+                return@operation failure(ReservationError.PICKUP_EXPIRED)
+            }
+            if (reservation.status != ReservationStatus.PROCESSING && reservation.status != ReservationStatus.APPROVED) {
+                return@operation failure(ReservationError.INVALID_RESERVATION_STATE)
+            }
+            val reason = when (user.role) {
+                UserRole.STUDENT -> CloseReason.CANCELLED_BY_STUDENT
+                UserRole.LIBRARIAN -> CloseReason.CANCELLED_BY_LIBRARIAN
+            }
+            val cancelled = reservation.copy(status = ReservationStatus.COMPLETED, closedAt = time, closeReason = reason)
+            ReservationResult.Success(close(entry, cancelled).detailsFor(user.role))
+        }
+
+    suspend fun refreshExpiration() = mutex.withLock { expireReservations(now()) }
+
+    private suspend fun expireReservations(time: Instant) {
+        for (entry in entries.values) {
+            val reservation = entry.reservation
+            val deadline = reservation.pickupDeadlineAt
+            if (reservation.status == ReservationStatus.APPROVED && deadline != null && time >= deadline) {
+                close(entry, reservation.copy(
+                    status = ReservationStatus.COMPLETED,
+                    closedAt = deadline,
+                    closeReason = CloseReason.PICKUP_EXPIRED,
+                ))
+            }
+        }
+    }
+
+    private suspend fun close(entry: Entry, reservation: Reservation): Entry =
+        books.releaseCopy(reservation.bookId) { book ->
+            entry.copy(reservation = reservation.copy(book = book.toBookForReservation())).also {
+                entries[reservation.id] = it
             }
         }
 
+    private fun visibleEntry(reservationId: UUID, user: User): Entry? =
+        entries[reservationId]?.takeIf { user.role == UserRole.LIBRARIAN || it.student.id == UUID.fromString(user.id) }
+
+    private fun Entry.detailsFor(role: UserRole): ReservationDetails = when (role) {
+        UserRole.STUDENT -> StudentReservation(reservation)
+        UserRole.LIBRARIAN -> LibrarianReservation(reservation, student)
+    }
+
     private suspend fun <T> operation(
         role: UserRole? = null,
-        action: suspend (User) -> ReservationResult<T>,
+        action: suspend (User, Instant) -> ReservationResult<T>,
     ): ReservationResult<T> = mutex.withLock {
         val user = authRepository.currentSession()?.user ?: return@withLock failure(ReservationError.INVALID_SESSION)
         if (role != null && user.role != role) return@withLock failure(ReservationError.FORBIDDEN)
         if (user.status != AccountStatus.ACTIVE) return@withLock failure(ReservationError.ACCOUNT_NOT_APPROVED)
-        action(user)
+        val time = now()
+        expireReservations(time)
+        action(user, time)
     }
 
     private suspend fun <T> page(
