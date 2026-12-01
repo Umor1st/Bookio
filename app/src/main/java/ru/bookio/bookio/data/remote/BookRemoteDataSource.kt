@@ -4,12 +4,16 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import java.util.UUID
@@ -81,4 +85,17 @@ internal class BookRemoteDataSource(private val client: HttpClient, origin: Stri
         request(HttpStatusCode.OK, {
             client.post("$booksUrl/$id/restore") { bearerAuth(token) }
         }) { body<BookDetailResponse>().toDomain() }
+
+    suspend fun uploadCover(token: String, id: UUID, webp: ByteArray): Unit =
+        request(HttpStatusCode.NoContent, {
+            client.post("$booksUrl/$id/cover") {
+                bearerAuth(token)
+                setBody(MultiPartFormDataContent(formData {
+                    append("file", webp, Headers.build {
+                        append(HttpHeaders.ContentType, "image/webp")
+                        append(HttpHeaders.ContentDisposition, "filename=\"cover.webp\"")
+                    })
+                }))
+            }
+        }) {}
 }
