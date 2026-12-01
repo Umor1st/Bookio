@@ -1,0 +1,139 @@
+package ru.bookio.bookio.di
+
+import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import ru.bookio.bookio.domain.model.AccountStatus
+import ru.bookio.bookio.domain.model.BookDetail
+import ru.bookio.bookio.domain.model.BookForReservation
+import ru.bookio.bookio.domain.model.LibrarianReservation
+import ru.bookio.bookio.domain.model.Reservation
+import ru.bookio.bookio.domain.model.ReservationDetails
+import ru.bookio.bookio.domain.model.ReservationGroup
+import ru.bookio.bookio.domain.model.ReservationPage
+import ru.bookio.bookio.domain.model.ReservationStatus
+import ru.bookio.bookio.domain.model.StudentBrief
+import ru.bookio.bookio.domain.model.StudentReservation
+import ru.bookio.bookio.domain.model.User
+import ru.bookio.bookio.domain.model.UserRole
+import ru.bookio.bookio.domain.repository.AuthRepository
+import ru.bookio.bookio.domain.repository.CreateReservationParams
+import ru.bookio.bookio.domain.repository.LibrarianReservationsQuery
+import ru.bookio.bookio.domain.repository.MyReservationsQuery
+import ru.bookio.bookio.domain.repository.ReservationCreator
+import ru.bookio.bookio.domain.repository.ReservationError
+import ru.bookio.bookio.domain.repository.ReservationReader
+import ru.bookio.bookio.domain.repository.ReservationResult
+
+internal class FakeReservationRepository(
+    private val authRepository: AuthRepository,
+    private val books: FakeBookRepository,
+    overdueStudentIds: Set<UUID>,
+    private val now: () -> Instant = { Clock.System.now() },
+) : ReservationCreator, ReservationReader {
+    private data class Entry(val reservation: Reservation, val student: StudentBrief)
+
+    private val overdueStudents = overdueStudentIds.toSet()
+    private val entries = mutableMapOf<UUID, Entry>()
+    private val mutex = Mutex()
+
+    override suspend fun createReservation(params: CreateReservationParams): ReservationResult<StudentReservation> =
+        operation(UserRole.STUDENT) { user ->
+            val student = user.toStudentBrief()
+            books.reserveCopy(params.bookId) { book ->
+                when {
+                    book == null -> failure(ReservationError.BOOK_NOT_FOUND)
+                    student.id in overdueStudents -> failure(ReservationError.OVERDUE_BLOCK)
+                    entries.values.any {
+                        it.student.id == student.id && it.reservation.bookId == params.bookId &&
+                            it.reservation.status.isActive
+                    } -> failure(ReservationError.ACTIVE_RESERVATION_EXISTS)
+                    !book.summary.acceptingReservations -> failure(ReservationError.BOOK_NOT_ACCEPTING_RESERVATIONS)
+                    book.summary.stock.availableCopies <= 0 -> failure(ReservationError.NO_AVAILABLE_COPIES)
+                    else -> {
+                        val reservation = Reservation(
+                            id = UUID.randomUUID(),
+                            book = book.toBookForReservation(),
+                            status = ReservationStatus.PROCESSING,
+                            requestedDurationDays = params.requestedDurationDays,
+                            createdAt = now(),
+                        )
+                        entries[reservation.id] = Entry(reservation, student)
+                        ReservationResult.Success(StudentReservation(reservation))
+                    }
+                }
+            }
+        }
+
+    override suspend fun listMyReservations(query: MyReservationsQuery): ReservationResult<ReservationPage<StudentReservation>> =
+        operation(UserRole.STUDENT) { user ->
+            val studentId = UUID.fromString(user.id)
+            val active = query.group == ReservationGroup.ACTIVE
+            page(query.limit, query.offset, matching = {
+                it.student.id == studentId && it.reservation.status.isActive == active
+            }) { StudentReservation(it.withCurrentBook()) }
+        }
+
+    override suspend fun listReservations(
+        query: LibrarianReservationsQuery,
+    ): ReservationResult<ReservationPage<LibrarianReservation>> = operation(UserRole.LIBRARIAN) {
+        page(query.limit, query.offset, matching = {
+            val status = it.reservation.status
+            query.status?.let { requested -> requested == status } ?: status.isActive
+        }) { LibrarianReservation(it.withCurrentBook(), it.student) }
+    }
+
+    override suspend fun getReservation(reservationId: UUID): ReservationResult<ReservationDetails> =
+        operation { user ->
+            val entry = entries[reservationId] ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
+            when (user.role) {
+                UserRole.STUDENT -> {
+                    if (entry.student.id != UUID.fromString(user.id)) {
+                        return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
+                    }
+                    ReservationResult.Success(StudentReservation(entry.withCurrentBook()))
+                }
+                UserRole.LIBRARIAN -> ReservationResult.Success(
+                    LibrarianReservation(entry.withCurrentBook(), entry.student),
+                )
+            }
+        }
+
+    private suspend fun <T> operation(
+        role: UserRole? = null,
+        action: suspend (User) -> ReservationResult<T>,
+    ): ReservationResult<T> = mutex.withLock {
+        val user = authRepository.currentSession()?.user ?: return@withLock failure(ReservationError.INVALID_SESSION)
+        if (role != null && user.role != role) return@withLock failure(ReservationError.FORBIDDEN)
+        if (user.status != AccountStatus.ACTIVE) return@withLock failure(ReservationError.ACCOUNT_NOT_APPROVED)
+        action(user)
+    }
+
+    private suspend fun <T> page(
+        limit: Int,
+        offset: Int,
+        matching: (Entry) -> Boolean,
+        project: suspend (Entry) -> T,
+    ): ReservationResult<ReservationPage<T>> {
+        if (limit !in 1..100 || offset < 0) return failure(ReservationError.INVALID_DATA)
+        val matches = entries.values.filter(matching).sortedWith(
+            compareByDescending<Entry> { it.reservation.closedAt ?: it.reservation.createdAt }
+                .thenBy { it.reservation.id.toString() },
+        )
+        val items = matches.drop(offset).take(limit).map { project(it) }
+        return ReservationResult.Success(ReservationPage(items, matches.size, limit, offset))
+    }
+
+    private suspend fun Entry.withCurrentBook(): Reservation =
+        reservation.copy(book = books.reservationBook(reservation.bookId).toBookForReservation())
+}
+
+private fun BookDetail.toBookForReservation() =
+    BookForReservation(summary.id, summary.title, summary.authors, summary.coverUrl, archivedAt != null)
+
+private fun User.toStudentBrief() =
+    StudentBrief(UUID.fromString(id), lastName, firstName, middleName, checkNotNull(grade), checkNotNull(classLetter))
+
+private fun failure(error: ReservationError) = ReservationResult.Failure(error)
