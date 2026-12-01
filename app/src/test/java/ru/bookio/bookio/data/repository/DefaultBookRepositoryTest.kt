@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.ContentType
@@ -13,6 +14,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import java.io.IOException
+import java.nio.charset.StandardCharsets.ISO_8859_1
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -37,6 +39,8 @@ import ru.bookio.bookio.domain.model.BookStock
 import ru.bookio.bookio.domain.model.CatalogPage
 import ru.bookio.bookio.domain.model.Genre
 import ru.bookio.bookio.domain.repository.AuthResult
+import ru.bookio.bookio.domain.repository.BookCoverServerError
+import ru.bookio.bookio.domain.repository.BookCoverUploadResult
 import ru.bookio.bookio.domain.repository.BookChange
 import ru.bookio.bookio.domain.repository.BookError
 import ru.bookio.bookio.domain.repository.BookListQuery
@@ -44,9 +48,90 @@ import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.CreateBookParams
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
+import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.UpdateBookParams
+import ru.bookio.bookio.domain.usecase.UploadBookCover
 
 class DefaultBookRepositoryTest {
+    @Test fun uploadSendsOneWebpFileAndNoContentLetsCallerReadNewCoverUrl() = runBlocking {
+        val webp = "RIFF\u0004\u0000\u0000\u0000WEBP".encodeToByteArray()
+        val oldUrl = "$ORIGIN/media/covers/old.webp"
+        val newUrl = "$ORIGIN/media/covers/new.webp"
+        val requests = ArrayDeque(listOf(HttpMethod.Get, HttpMethod.Post, HttpMethod.Get))
+        var coverUrl = oldUrl
+        withCatalog({ request ->
+            assertEquals(requests.removeFirst(), request.method)
+            if (request.method == HttpMethod.Post) {
+                assertEquals("/api/v1/books/$BOOK_ID/cover", request.url.encodedPath)
+                val type = requireNotNull(request.body.contentType)
+                assertEquals(ContentType.MultiPart.FormData, type.withoutParameters())
+                val delimiter = "--" + requireNotNull(type.parameter("boundary"))
+                val sections = request.body.toByteArray().toString(ISO_8859_1).split(delimiter)
+                assertEquals(3, sections.size)
+                assertEquals("", sections.first())
+                assertEquals("--", sections.last().trimEnd())
+                val (headers, body) = sections[1].removePrefix("\r\n").split("\r\n\r\n", limit = 2)
+                assertTrue(headers.lines().any { it.equals("Content-Type: image/webp", ignoreCase = true) })
+                assertTrue(headers.lines().any {
+                    it.replace(" ", "").equals(
+                        "Content-Disposition:form-data;name=\"file\";filename=\"cover.webp\"", ignoreCase = true,
+                    )
+                })
+                assertEquals(webp.toString(ISO_8859_1) + "\r\n", body)
+                coverUrl = newUrl
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                assertEquals("/api/v1/books/$BOOK_ID", request.url.encodedPath)
+                json(detailJson(summary = summaryJson(coverUrl = "\"$coverUrl\"")))
+            }
+        }) { catalog, auth, _ ->
+            val upload = coverUpload(auth) { webp }
+            assertEquals(oldUrl, (catalog.getBook(BOOK_ID) as BookResult.Success).value.summary.coverUrl)
+            assertEquals(BookCoverUploadResult.Success, upload(BOOK_ID, COVER_SOURCE))
+            assertEquals(newUrl, (catalog.getBook(BOOK_ID) as BookResult.Success).value.summary.coverUrl)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test fun preparationFailureDoesNotSendUpload() = runBlocking {
+        withCatalog({ throw AssertionError("Unexpected network request") }) { _, auth, _ ->
+            assertEquals(BookCoverUploadResult.PreparationFailed, coverUpload(auth) { null }(BOOK_ID, COVER_SOURCE))
+        }
+    }
+
+    @Test fun uploadMapsServerErrors() = runBlocking {
+        val cases = listOf(
+            Triple(HttpStatusCode.BadRequest, "INVALID_DATA", BookCoverServerError.InvalidData),
+            Triple(HttpStatusCode.BadRequest, "INVALID_IMAGE", BookCoverServerError.InvalidImage),
+            Triple(HttpStatusCode.Forbidden, "FORBIDDEN", BookCoverServerError.Forbidden),
+            Triple(HttpStatusCode.NotFound, "BOOK_NOT_FOUND", BookCoverServerError.BookNotFound),
+            Triple(HttpStatusCode.PayloadTooLarge, "PAYLOAD_TOO_LARGE", BookCoverServerError.PayloadTooLarge),
+            Triple(HttpStatusCode.UnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", BookCoverServerError.UnsupportedMediaType),
+            Triple(HttpStatusCode.InternalServerError, "INTERNAL_ERROR", BookCoverServerError.InternalError),
+            Triple(HttpStatusCode.BadRequest, "UNKNOWN_ERROR", BookCoverServerError.Unknown),
+        )
+        for ((status, code, error) in cases) {
+            withCatalog({ apiError(status, code) }) { _, auth, _ ->
+                val result = coverUpload(auth) { byteArrayOf(1) }(BOOK_ID, COVER_SOURCE)
+                assertEquals(BookCoverUploadResult.ServerRejected(error), result)
+            }
+        }
+    }
+
+    @Test fun uploadMapsTransportFailureAndDoesNotRetry() = runBlocking {
+        var requests = 0
+        withCatalog({
+            requests++
+            throw IOException("Disconnected")
+        }) { _, auth, _ ->
+            assertEquals(
+                BookCoverUploadResult.NetworkFailure,
+                coverUpload(auth) { byteArrayOf(1) }(BOOK_ID, COVER_SOURCE),
+            )
+            assertEquals(1, requests)
+        }
+    }
+
     @Test fun listSendsSeparateGenreParametersAndMapsSummary() = runBlocking {
         withCatalog({ request ->
             assertEquals(HttpMethod.Get, request.method)
@@ -313,7 +398,7 @@ class DefaultBookRepositoryTest {
     private suspend fun withCatalog(
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
         user: String = LIBRARIAN,
-        test: suspend (CatalogDependencies, DefaultAuthRepository, MemoryTokenStore) -> Unit,
+        test: suspend CatalogFixture.(CatalogDependencies, DefaultAuthRepository, MemoryTokenStore) -> Unit,
     ) {
         var restoring = true
         val engine = MockEngine { request ->
@@ -334,9 +419,15 @@ class DefaultBookRepositoryTest {
                 override fun now() = NOW
             })
             assertTrue(auth.restoreSession() is RestoreSessionResult.Restored)
-            val books = DefaultBookRepository(BookRemoteDataSource(client, ORIGIN), ProtectedRequests(auth))
-            test(CatalogDependencies(books), auth, tokens)
+            val remote = BookRemoteDataSource(client, ORIGIN)
+            val books = DefaultBookRepository(remote, ProtectedRequests(auth))
+            CatalogFixture(remote).test(CatalogDependencies(books), auth, tokens)
         }
+    }
+
+    private class CatalogFixture(private val remote: BookRemoteDataSource) {
+        fun coverUpload(auth: DefaultAuthRepository, prepare: suspend (SelectedBookCover) -> ByteArray?) =
+            UploadBookCover(DefaultBookCoverRepository(remote, ProtectedRequests(auth), prepare))
     }
 
     private fun assertJsonBody(request: HttpRequestData, expected: String) {
@@ -389,6 +480,7 @@ class DefaultBookRepositoryTest {
 
     private companion object {
         const val ORIGIN = "https://test.invalid"
+        val COVER_SOURCE = SelectedBookCover { error("Opened source in test preparer") }
         const val ISBN = "9780306406157"
         val BOOK_ID: UUID = UUID.fromString("20000000-0000-4000-8000-000000000001")
         val GENRE_ID: UUID = UUID.fromString("20000000-0000-4000-8000-000000000002")
