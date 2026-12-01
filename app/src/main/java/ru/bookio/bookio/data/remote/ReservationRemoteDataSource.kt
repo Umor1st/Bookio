@@ -3,6 +3,7 @@ package ru.bookio.bookio.data.remote
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
@@ -15,9 +16,12 @@ import ru.bookio.bookio.domain.model.LibrarianReservation
 import ru.bookio.bookio.domain.model.ReservationDetails
 import ru.bookio.bookio.domain.model.ReservationPage
 import ru.bookio.bookio.domain.model.StudentReservation
+import ru.bookio.bookio.domain.model.UserRole
+import ru.bookio.bookio.domain.repository.ApproveReservationParams
 import ru.bookio.bookio.domain.repository.CreateReservationParams
 import ru.bookio.bookio.domain.repository.LibrarianReservationsQuery
 import ru.bookio.bookio.domain.repository.MyReservationsQuery
+import ru.bookio.bookio.domain.repository.RejectReservationParams
 
 internal class ReservationRemoteDataSource(private val client: HttpClient, origin: String) {
     private val reservationsUrl = "$origin/api/v1/reservations"
@@ -55,4 +59,37 @@ internal class ReservationRemoteDataSource(private val client: HttpClient, origi
         request(HttpStatusCode.OK, {
             client.get("$reservationsUrl/$id") { bearerAuth(token) }
         }) { body<ReservationResponse>().toDetails() }
+
+    suspend fun approve(token: String, params: ApproveReservationParams): LibrarianReservation =
+        postDecision(token, params.reservationId, "approve", ReservationResponse::toLibrarian) {
+            contentType(ContentType.Application.Json)
+            setBody(ApproveReservationRequest(params.approvedDurationDays.days))
+        }
+
+    suspend fun reject(token: String, params: RejectReservationParams): LibrarianReservation =
+        postDecision(token, params.reservationId, "reject", ReservationResponse::toLibrarian) {
+            params.reason?.let { reason ->
+                contentType(ContentType.Application.Json)
+                setBody(RejectReservationRequest(reason))
+            }
+        }
+
+    suspend fun cancel(token: String, id: UUID, role: UserRole): ReservationDetails =
+        postDecision(token, id, "cancel", when (role) {
+            UserRole.STUDENT -> ReservationResponse::toStudent
+            UserRole.LIBRARIAN -> ReservationResponse::toLibrarian
+        })
+
+    private suspend fun <T> postDecision(
+        token: String,
+        id: UUID,
+        action: String,
+        mapResponse: (ReservationResponse) -> T,
+        configure: HttpRequestBuilder.() -> Unit = {},
+    ): T = request(HttpStatusCode.OK, {
+        client.post("$reservationsUrl/$id/$action") {
+            bearerAuth(token)
+            configure()
+        }
+    }) { mapResponse(body<ReservationResponse>()) }
 }

@@ -17,6 +17,12 @@ import ru.bookio.bookio.domain.model.StudentReservation
 internal class CreateReservationRequest(val bookId: String, val requestedDurationDays: Int)
 
 @Serializable
+internal class ApproveReservationRequest(val approvedDurationDays: Int)
+
+@Serializable
+internal class RejectReservationRequest(val reason: String)
+
+@Serializable
 internal class ReservationPageResponse(
     val items: List<ReservationResponse>,
     val total: Int,
