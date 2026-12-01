@@ -25,6 +25,7 @@ object AndroidAuthDependencies {
         val catalog: CatalogDependencies,
         val uploadBookCover: UploadBookCover,
         val reservations: ReservationDependencies,
+        val reservationDecisions: ReservationDecisionDependencies,
     )
 
     private var instance: Dependencies? = null
@@ -36,6 +37,9 @@ object AndroidAuthDependencies {
     fun getUploadBookCover(context: Context): UploadBookCover = dependencies(context).uploadBookCover
 
     fun getReservations(context: Context): ReservationDependencies = dependencies(context).reservations
+
+    fun getReservationDecisions(context: Context): ReservationDecisionDependencies =
+        dependencies(context).reservationDecisions
 
     @Synchronized
     private fun dependencies(context: Context): Dependencies = instance ?: run {
@@ -58,6 +62,7 @@ object AndroidAuthDependencies {
             CatalogDependencies(books),
             UploadBookCover(covers),
             ReservationDependencies(reservations, reservations),
+            ReservationDecisionDependencies(reservations),
         ).also { instance = it }
     }
 }
