@@ -78,16 +78,22 @@ class FakeBookRepository internal constructor(
         result
     }
 
-    internal suspend fun <T> releaseCopy(bookId: UUID, close: (BookDetail) -> T): T = mutex.withLock {
+    internal suspend fun <T> updateReservationStock(
+        bookId: UUID,
+        reservedDelta: Int,
+        borrowedDelta: Int,
+        updateReservation: (BookDetail) -> T,
+    ): T = mutex.withLock {
         val book = booksById.getValue(bookId)
         val summary = book.summary
         val stock = summary.stock
-        val released = stock.copy(
-            reservedCopies = stock.reservedCopies - 1,
-            availableCopies = stock.availableCopies + 1,
+        val updatedStock = stock.copy(
+            reservedCopies = stock.reservedCopies + reservedDelta,
+            borrowedCopies = stock.borrowedCopies + borrowedDelta,
+            availableCopies = stock.availableCopies - reservedDelta - borrowedDelta,
         )
-        val updated = book.copy(summary = summary.copy(stock = released))
-        val result = close(updated)
+        val updated = book.copy(summary = summary.copy(stock = updatedStock))
+        val result = updateReservation(updated)
         booksById[bookId] = updated
         result
     }

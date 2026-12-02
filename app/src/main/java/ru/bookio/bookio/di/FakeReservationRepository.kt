@@ -2,6 +2,7 @@ package ru.bookio.bookio.di
 
 import java.util.UUID
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.sync.Mutex
@@ -26,6 +27,7 @@ import ru.bookio.bookio.domain.repository.CreateReservationParams
 import ru.bookio.bookio.domain.repository.LibrarianReservationsQuery
 import ru.bookio.bookio.domain.repository.MyReservationsQuery
 import ru.bookio.bookio.domain.repository.RejectReservationParams
+import ru.bookio.bookio.domain.repository.ReservationCirculation
 import ru.bookio.bookio.domain.repository.ReservationCreator
 import ru.bookio.bookio.domain.repository.ReservationDecisions
 import ru.bookio.bookio.domain.repository.ReservationError
@@ -37,7 +39,7 @@ internal class FakeReservationRepository(
     private val books: FakeBookRepository,
     overdueStudentIds: Set<UUID>,
     private val now: () -> Instant = { Clock.System.now() },
-) : ReservationCreator, ReservationReader, ReservationDecisions {
+) : ReservationCreator, ReservationReader, ReservationDecisions, ReservationCirculation {
     private data class Entry(val reservation: Reservation, val student: StudentBrief)
 
     private val overdueStudents = overdueStudentIds.toSet()
@@ -50,7 +52,7 @@ internal class FakeReservationRepository(
             books.reserveCopy(params.bookId) { book ->
                 when {
                     book == null -> failure(ReservationError.BOOK_NOT_FOUND)
-                    student.id in overdueStudents -> failure(ReservationError.OVERDUE_BLOCK)
+                    hasOverdue(student.id) -> failure(ReservationError.OVERDUE_BLOCK)
                     entries.values.any {
                         it.student.id == student.id && it.reservation.bookId == params.bookId &&
                             it.reservation.status.isActive
@@ -153,24 +155,86 @@ internal class FakeReservationRepository(
             ReservationResult.Success(close(entry, cancelled).detailsFor(user.role))
         }
 
-    suspend fun refreshExpiration() = mutex.withLock { expireReservations(now()) }
+    override suspend fun issueReservation(reservationId: UUID): ReservationResult<LibrarianReservation> =
+        operation(UserRole.LIBRARIAN) { _, time ->
+            val entry = entries[reservationId]
+                ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
+            val reservation = entry.reservation
+            if (reservation.closeReason == CloseReason.PICKUP_EXPIRED) {
+                return@operation failure(ReservationError.PICKUP_EXPIRED)
+            }
+            if (reservation.status != ReservationStatus.APPROVED) {
+                return@operation failure(ReservationError.INVALID_RESERVATION_STATE)
+            }
+            val approvedDays = checkNotNull(reservation.approvedDurationDays).days
+            val issued = reservation.copy(
+                status = ReservationStatus.ISSUED,
+                issuedAt = time,
+                dueAt = time + approvedDays.days,
+            )
+            val updated = updateStockAndReservation(entry, issued, reservedDelta = -1, borrowedDelta = 1)
+            ReservationResult.Success(LibrarianReservation(updated.reservation, updated.student))
+        }
 
-    private suspend fun expireReservations(time: Instant) {
+    override suspend fun completeReservation(reservationId: UUID): ReservationResult<LibrarianReservation> =
+        operation(UserRole.LIBRARIAN) { _, time ->
+            val entry = entries[reservationId]
+                ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
+            val reservation = entry.reservation
+            if (reservation.status != ReservationStatus.ISSUED && reservation.status != ReservationStatus.OVERDUE) {
+                return@operation failure(ReservationError.INVALID_RESERVATION_STATE)
+            }
+            val returned = reservation.copy(
+                status = ReservationStatus.COMPLETED,
+                closedAt = time,
+                closeReason = CloseReason.RETURNED,
+            )
+            val updated = updateStockAndReservation(entry, returned, reservedDelta = 0, borrowedDelta = -1)
+            ReservationResult.Success(LibrarianReservation(updated.reservation, updated.student))
+        }
+
+    suspend fun refreshStatuses() = mutex.withLock { refreshStatusesAt(now()) }
+
+    private suspend fun refreshStatusesAt(time: Instant) {
         for (entry in entries.values) {
             val reservation = entry.reservation
-            val deadline = reservation.pickupDeadlineAt
-            if (reservation.status == ReservationStatus.APPROVED && deadline != null && time >= deadline) {
-                close(entry, reservation.copy(
-                    status = ReservationStatus.COMPLETED,
-                    closedAt = deadline,
-                    closeReason = CloseReason.PICKUP_EXPIRED,
-                ))
+            when (reservation.status) {
+                ReservationStatus.APPROVED -> {
+                    val deadline = checkNotNull(reservation.pickupDeadlineAt)
+                    if (time >= deadline) {
+                        close(entry, reservation.copy(
+                            status = ReservationStatus.COMPLETED,
+                            closedAt = deadline,
+                            closeReason = CloseReason.PICKUP_EXPIRED,
+                        ))
+                    }
+                }
+                ReservationStatus.ISSUED -> {
+                    if (time >= checkNotNull(reservation.dueAt)) {
+                        val overdue = reservation.copy(status = ReservationStatus.OVERDUE)
+                        entries[reservation.id] = entry.copy(reservation = overdue)
+                    }
+                }
+                else -> Unit
             }
         }
     }
 
+    private fun hasOverdue(studentId: UUID): Boolean =
+        studentId in overdueStudents || entries.values.any {
+            it.student.id == studentId && it.reservation.status == ReservationStatus.OVERDUE
+        }
+
     private suspend fun close(entry: Entry, reservation: Reservation): Entry =
-        books.releaseCopy(reservation.bookId) { book ->
+        updateStockAndReservation(entry, reservation, reservedDelta = -1, borrowedDelta = 0)
+
+    private suspend fun updateStockAndReservation(
+        entry: Entry,
+        reservation: Reservation,
+        reservedDelta: Int,
+        borrowedDelta: Int,
+    ): Entry =
+        books.updateReservationStock(reservation.bookId, reservedDelta, borrowedDelta) { book ->
             entry.copy(reservation = reservation.copy(book = book.toBookForReservation())).also {
                 entries[reservation.id] = it
             }
@@ -192,7 +256,7 @@ internal class FakeReservationRepository(
         if (role != null && user.role != role) return@withLock failure(ReservationError.FORBIDDEN)
         if (user.status != AccountStatus.ACTIVE) return@withLock failure(ReservationError.ACCOUNT_NOT_APPROVED)
         val time = now()
-        expireReservations(time)
+        refreshStatusesAt(time)
         action(user, time)
     }
 
