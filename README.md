@@ -44,16 +44,20 @@ adb reverse tcp:8080 tcp:8080
 | Вариант | Адрес API | Настройка |
 | --- | --- | --- |
 | Debug | `http://127.0.0.1:8080` | Переопределяется через `-PbookioDebugApiUrl`. |
-| Staging | HTTPS-адрес тестового сервера | Включается свойством `-PbookioStagingApiUrl`. |
+| Staging | `https://staging.bookio.duckdns.org` | Переопределяется через `-PbookioStagingApiUrl`. |
 | Release | `https://bookio.duckdns.org` | Задан в конфигурации сборки. |
 
 В свойствах Gradle указывайте адрес сервера без `/api/v1`. HTTP разрешён только в Debug.
 
+Staging использует настройки Release с выключенной отладкой и подписывается локальным debug-ключом Android. На телефоне он виден как **Bookio Staging** (`ru.bookio.bookio.staging`) и устанавливается рядом с Bookio.
+
+Чтобы собрать APK, выполните `.\gradlew.bat :app:assembleStaging`. Для сборки и установки на подключённый телефон выполните:
+
 ```powershell
-.\gradlew.bat assembleStaging "-PbookioStagingApiUrl=https://staging.example.org"
+.\gradlew.bat :app:installStaging
 ```
 
-Замените `staging.example.org` адресом своего тестового сервера.
+При повторной установке с тем же ключом данные приложения сохраняются. Если предыдущая версия подписана другим ключом, сначала удалите её с телефона.
 
 ## Проверки
 

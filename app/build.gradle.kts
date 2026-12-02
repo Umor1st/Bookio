@@ -16,8 +16,6 @@ fun apiOrigin(value: String, allowHttp: Boolean): String {
     return "\"${uri.toASCIIString().trimEnd('/')}\""
 }
 
-val stagingOrigin = providers.gradleProperty("bookioStagingApiUrl").orNull
-
 android {
     namespace = "ru.bookio.bookio"
     compileSdk {
@@ -47,12 +45,15 @@ android {
                 enable = false
             }
         }
-        if (stagingOrigin != null) {
-            create("staging") {
-                initWith(getByName("release"))
-                matchingFallbacks += listOf("release")
-                buildConfigField("String", "API_ORIGIN", apiOrigin(stagingOrigin, allowHttp = false))
-            }
+        create("staging") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".staging"
+            val origin = providers.gradleProperty("bookioStagingApiUrl").orNull
+                ?: "https://staging.bookio.duckdns.org"
+            buildConfigField("String", "API_ORIGIN", apiOrigin(origin, allowHttp = false))
         }
     }
     compileOptions {
