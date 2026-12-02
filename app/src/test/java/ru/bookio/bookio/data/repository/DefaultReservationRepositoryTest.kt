@@ -13,9 +13,14 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketException
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -25,8 +30,11 @@ import org.junit.Test
 import ru.bookio.bookio.data.local.StoredToken
 import ru.bookio.bookio.data.local.TokenStore
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
+import ru.bookio.bookio.data.remote.RemoteApiFailure
 import ru.bookio.bookio.data.remote.ReservationRemoteDataSource
 import ru.bookio.bookio.data.remote.configureBookioClient
+import ru.bookio.bookio.data.remote.createBookioHttpClient
+import ru.bookio.bookio.di.ReservationCirculationDependencies
 import ru.bookio.bookio.di.ReservationDecisionDependencies
 import ru.bookio.bookio.di.ReservationDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
@@ -273,7 +281,8 @@ class DefaultReservationRepositoryTest {
                 } else {
                     assertEquals("$PATH/$ID", request.url.encodedPath)
                     when (error) {
-                        ReservationError.PICKUP_EXPIRED -> json(studentReservation(expired, false, false))
+                        ReservationError.PICKUP_EXPIRED ->
+                            json(studentReservation(expired, isFavorite = false, hasMyReview = false))
                         ReservationError.RESERVATION_NOT_FOUND -> apiError(status, error.name)
                         else -> json(studentReservation(history = true))
                     }
@@ -284,7 +293,9 @@ class DefaultReservationRepositoryTest {
                 val expected = when (error) {
                     ReservationError.PICKUP_EXPIRED -> ReservationResult.Success(StudentReservation(expired))
                     ReservationError.RESERVATION_NOT_FOUND -> ReservationResult.Failure(error)
-                    else -> ReservationResult.Success(StudentReservation(COMPLETED, true, true))
+                    else -> ReservationResult.Success(
+                        StudentReservation(COMPLETED, isFavorite = true, hasMyReview = true),
+                    )
                 }
                 assertEquals(expected, reservations.getReservation(ID))
                 assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
@@ -325,6 +336,127 @@ class DefaultReservationRepositoryTest {
         }
     }
 
+    @Test fun issueSendsNoBodyAndReturnsServerStatusAndDates() = runBlocking {
+        withReservations({ request ->
+            assertDecisionRequest(request, "issue")
+            json(librarianReservation(ISSUED))
+        }, user = LIBRARIAN) { _, _, _ ->
+            assertEquals(
+                ReservationResult.Success(LibrarianReservation(ISSUED, STUDENT_BRIEF)),
+                issueReservation(ID),
+            )
+        }
+    }
+
+    @Test fun completeSendsNoBodyAndReturnsServerCloseDateAndReason() = runBlocking {
+        withReservations({ request ->
+            assertDecisionRequest(request, "complete")
+            json(librarianReservation(RETURNED))
+        }, user = LIBRARIAN) { _, _, _ ->
+            assertEquals(
+                ReservationResult.Success(LibrarianReservation(RETURNED, STUDENT_BRIEF)),
+                completeReservation(ID),
+            )
+        }
+    }
+
+    @Test fun circulationConflictsAllowReadingUpdatedReservation() = runBlocking {
+        val expired = APPROVED.copy(
+            status = ReservationStatus.COMPLETED,
+            closedAt = APPROVED.pickupDeadlineAt,
+            closeReason = CloseReason.PICKUP_EXPIRED,
+        )
+        for (error in listOf(ReservationError.PICKUP_EXPIRED, ReservationError.INVALID_RESERVATION_STATE)) {
+            val isExpired = error == ReservationError.PICKUP_EXPIRED
+            val action = if (isExpired) "issue" else "complete"
+            val updated = if (isExpired) expired else RETURNED
+            val requests = mutableListOf<HttpMethod>()
+            withReservations({ request ->
+                requests += request.method
+                if (request.method == HttpMethod.Post) {
+                    assertDecisionRequest(request, action)
+                    apiError(HttpStatusCode.Conflict, error.name)
+                } else {
+                    assertEquals("$PATH/$ID", request.url.encodedPath)
+                    json(librarianReservation(updated))
+                }
+            }, user = LIBRARIAN) { reservations, _, _ ->
+                val result = if (isExpired) issueReservation(ID) else completeReservation(ID)
+                assertEquals(ReservationResult.Failure(error), result)
+                assertEquals(listOf(HttpMethod.Post), requests)
+                assertEquals(
+                    ReservationResult.Success(LibrarianReservation(updated, STUDENT_BRIEF)),
+                    reservations.getReservation(ID),
+                )
+                assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
+            }
+        }
+    }
+
+    @Test fun disconnectedCirculationPostsRequireAnExplicitRead() = runBlocking {
+        for ((action, updated) in mapOf("issue" to ISSUED, "complete" to RETURNED)) {
+            val requests = mutableListOf<HttpMethod>()
+            withReservations({ request ->
+                requests += request.method
+                if (request.method == HttpMethod.Post) {
+                    assertDecisionRequest(request, action)
+                    throw IOException("Connection lost after sending")
+                }
+                assertEquals("$PATH/$ID", request.url.encodedPath)
+                json(librarianReservation(updated))
+            }, user = LIBRARIAN) { reservations, _, _ ->
+                val result = if (action == "issue") issueReservation(ID) else completeReservation(ID)
+                assertEquals(ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE), result)
+                assertEquals(listOf(HttpMethod.Post), requests)
+                assertEquals(
+                    ReservationResult.Success(LibrarianReservation(updated, STUDENT_BRIEF)),
+                    reservations.getReservation(ID),
+                )
+                assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
+            }
+        }
+    }
+
+    @Test fun realHttpClientDoesNotReplayBodylessCirculationPostsOnRetryAfterZero() = runBlocking {
+        val requests = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1")).use { server ->
+            val recordedRequests = async(Dispatchers.IO) { serveRetryAfterResponses(server) }
+            createBookioHttpClient().use { client ->
+                val remote = ReservationRemoteDataSource(client, "http://127.0.0.1:${server.localPort}")
+                val issueFailure = runCatching { remote.issue(TOKEN, ID) }.exceptionOrNull() as RemoteApiFailure
+                val completeFailure = runCatching { remote.complete(TOKEN, ID) }.exceptionOrNull() as RemoteApiFailure
+                assertEquals(503, issueFailure.httpStatus)
+                assertEquals(503, completeFailure.httpStatus)
+            }
+            server.close()
+            recordedRequests.await()
+        }
+        assertEquals(listOf("POST $PATH/$ID/issue HTTP/1.1", "POST $PATH/$ID/complete HTTP/1.1"), requests)
+    }
+
+    private fun serveRetryAfterResponses(server: ServerSocket): List<String> {
+        val requests = mutableListOf<String>()
+        while (!server.isClosed) {
+            val socket = try {
+                server.accept()
+            } catch (failure: SocketException) {
+                if (server.isClosed) break
+                throw failure
+            }
+            socket.use {
+                it.soTimeout = 5_000
+                val input = it.getInputStream().bufferedReader(Charsets.US_ASCII)
+                requests += checkNotNull(input.readLine())
+                while (input.readLine()?.isNotEmpty() == true) {
+                    // Consume the headers before replying.
+                }
+                val response = "HTTP/1.1 503 Service Unavailable\r\n" +
+                    "Retry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                it.getOutputStream().write(response.toByteArray(Charsets.US_ASCII))
+            }
+        }
+        return requests
+    }
+
     private suspend fun assertDecisionRequest(request: HttpRequestData, action: String, body: String? = null) {
         assertEquals(HttpMethod.Post, request.method)
         assertEquals("$PATH/$ID/$action", request.url.encodedPath)
@@ -343,7 +475,9 @@ class DefaultReservationRepositoryTest {
     private suspend fun withReservations(
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
         user: String = STUDENT,
-        test: suspend (ReservationDependencies, ReservationDecisionDependencies, DefaultAuthRepository) -> Unit,
+        test: suspend ReservationCirculationDependencies.(
+            ReservationDependencies, ReservationDecisionDependencies, DefaultAuthRepository,
+        ) -> Unit,
     ) {
         val tokens = object : TokenStore {
             var value: StoredToken? = StoredToken(TOKEN, Instant.parse("2026-12-29T12:00:00Z"))
@@ -366,7 +500,9 @@ class DefaultReservationRepositoryTest {
             })
             assertTrue(auth.restoreSession() is RestoreSessionResult.Restored)
             val repository = DefaultReservationRepository(ReservationRemoteDataSource(client, ORIGIN), ProtectedRequests(auth))
-            test(ReservationDependencies(repository, repository), ReservationDecisionDependencies(repository), auth)
+            ReservationCirculationDependencies(repository).test(
+                ReservationDependencies(repository, repository), ReservationDecisionDependencies(repository), auth,
+            )
         }
     }
 
@@ -415,7 +551,7 @@ class DefaultReservationRepositoryTest {
         val CREATED_AT = Instant.parse("2026-12-01T10:00:00Z")
         val CREATE = CreateReservationParams(BOOK_ID, LoanDuration.DAYS_28)
         val PROCESSING = Reservation(
-            ID, BookForReservation(BOOK_ID, "Title", listOf("Alice", "Bob"), null, false),
+            ID, BookForReservation(BOOK_ID, "Title", listOf("Alice", "Bob"), null, archived = false),
             ReservationStatus.PROCESSING, LoanDuration.DAYS_28, CREATED_AT,
         )
         val APPROVED = PROCESSING.copy(
@@ -434,6 +570,16 @@ class DefaultReservationRepositoryTest {
             issuedAt = Instant.parse("2026-12-02T11:00:00Z"),
             dueAt = Instant.parse("2026-12-16T11:00:00Z"),
             closedAt = Instant.parse("2026-12-05T11:00:00Z"),
+            closeReason = CloseReason.RETURNED,
+        )
+        val ISSUED = APPROVED.copy(
+            status = ReservationStatus.ISSUED,
+            issuedAt = Instant.parse("2026-12-02T11:00:00.123456Z"),
+            dueAt = Instant.parse("2026-12-16T11:00:00.123456Z"),
+        )
+        val RETURNED = ISSUED.copy(
+            status = ReservationStatus.COMPLETED,
+            closedAt = Instant.parse("2026-12-16T12:15:00.654321Z"),
             closeReason = CloseReason.RETURNED,
         )
         val STUDENT = """{"id":"$STUDENT_ID","login":"student","lastName":"Иванов","firstName":"Иван",
