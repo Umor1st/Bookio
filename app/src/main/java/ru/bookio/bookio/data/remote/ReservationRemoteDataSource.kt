@@ -61,13 +61,13 @@ internal class ReservationRemoteDataSource(private val client: HttpClient, origi
         }) { body<ReservationResponse>().toDetails() }
 
     suspend fun approve(token: String, params: ApproveReservationParams): LibrarianReservation =
-        postDecision(token, params.reservationId, "approve", ReservationResponse::toLibrarian) {
+        postAction(token, params.reservationId, "approve", ReservationResponse::toLibrarian) {
             contentType(ContentType.Application.Json)
             setBody(ApproveReservationRequest(params.approvedDurationDays.days))
         }
 
     suspend fun reject(token: String, params: RejectReservationParams): LibrarianReservation =
-        postDecision(token, params.reservationId, "reject", ReservationResponse::toLibrarian) {
+        postAction(token, params.reservationId, "reject", ReservationResponse::toLibrarian) {
             params.reason?.let { reason ->
                 contentType(ContentType.Application.Json)
                 setBody(RejectReservationRequest(reason))
@@ -75,12 +75,18 @@ internal class ReservationRemoteDataSource(private val client: HttpClient, origi
         }
 
     suspend fun cancel(token: String, id: UUID, role: UserRole): ReservationDetails =
-        postDecision(token, id, "cancel", when (role) {
+        postAction(token, id, "cancel", when (role) {
             UserRole.STUDENT -> ReservationResponse::toStudent
             UserRole.LIBRARIAN -> ReservationResponse::toLibrarian
         })
 
-    private suspend fun <T> postDecision(
+    suspend fun issue(token: String, id: UUID): LibrarianReservation =
+        postAction(token, id, "issue", ReservationResponse::toLibrarian)
+
+    suspend fun complete(token: String, id: UUID): LibrarianReservation =
+        postAction(token, id, "complete", ReservationResponse::toLibrarian)
+
+    private suspend fun <T> postAction(
         token: String,
         id: UUID,
         action: String,

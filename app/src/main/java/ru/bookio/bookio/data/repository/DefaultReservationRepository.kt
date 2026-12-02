@@ -9,6 +9,7 @@ import ru.bookio.bookio.domain.repository.CreateReservationParams
 import ru.bookio.bookio.domain.repository.LibrarianReservationsQuery
 import ru.bookio.bookio.domain.repository.MyReservationsQuery
 import ru.bookio.bookio.domain.repository.RejectReservationParams
+import ru.bookio.bookio.domain.repository.ReservationCirculation
 import ru.bookio.bookio.domain.repository.ReservationCreator
 import ru.bookio.bookio.domain.repository.ReservationDecisions
 import ru.bookio.bookio.domain.repository.ReservationError
@@ -18,7 +19,7 @@ import ru.bookio.bookio.domain.repository.ReservationResult
 internal class DefaultReservationRepository(
     private val remote: ReservationRemoteDataSource,
     private val protectedRequests: ProtectedRequests,
-) : ReservationCreator, ReservationReader, ReservationDecisions {
+) : ReservationCreator, ReservationReader, ReservationDecisions, ReservationCirculation {
     override suspend fun createReservation(params: CreateReservationParams) =
         withSession(mutating = true) { remote.create(it.accessToken, params) }
 
@@ -39,6 +40,12 @@ internal class DefaultReservationRepository(
 
     override suspend fun cancelReservation(reservationId: UUID) =
         withSession(mutating = true) { remote.cancel(it.accessToken, reservationId, it.user.role) }
+
+    override suspend fun issueReservation(reservationId: UUID) =
+        withSession(mutating = true) { remote.issue(it.accessToken, reservationId) }
+
+    override suspend fun completeReservation(reservationId: UUID) =
+        withSession(mutating = true) { remote.complete(it.accessToken, reservationId) }
 
     private suspend fun <T> withSession(
         mutating: Boolean = false,

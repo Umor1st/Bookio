@@ -26,6 +26,7 @@ object AndroidAuthDependencies {
         val uploadBookCover: UploadBookCover,
         val reservations: ReservationDependencies,
         val reservationDecisions: ReservationDecisionDependencies,
+        val reservationCirculation: ReservationCirculationDependencies,
     )
 
     private var instance: Dependencies? = null
@@ -40,6 +41,9 @@ object AndroidAuthDependencies {
 
     fun getReservationDecisions(context: Context): ReservationDecisionDependencies =
         dependencies(context).reservationDecisions
+
+    fun getReservationCirculation(context: Context): ReservationCirculationDependencies =
+        dependencies(context).reservationCirculation
 
     @Synchronized
     private fun dependencies(context: Context): Dependencies = instance ?: run {
@@ -63,6 +67,7 @@ object AndroidAuthDependencies {
             UploadBookCover(covers),
             ReservationDependencies(reservations, reservations),
             ReservationDecisionDependencies(reservations),
+            ReservationCirculationDependencies(reservations),
         ).also { instance = it }
     }
 }
