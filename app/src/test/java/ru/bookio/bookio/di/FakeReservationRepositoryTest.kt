@@ -1,6 +1,7 @@
 package ru.bookio.bookio.di
 
 import java.util.UUID
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
@@ -43,6 +44,7 @@ class FakeReservationRepositoryTest {
     private val dependencies = FakeCatalogDependencies(auth, now = { time })
     private val reservations = dependencies.reservations
     private val decisions = dependencies.reservationDecisions
+    private val circulation = dependencies.reservationCirculation
     private val catalog = dependencies.catalog
     private val books = defaultFakeBooks()
     private val available = books[0].summary
@@ -281,6 +283,132 @@ class FakeReservationRepositoryTest {
         val expired = success(reservations.getReservation(id)).reservation
         assertEquals(CloseReason.PICKUP_EXPIRED, expired.closeReason)
         assertTrue(expired.book.archived)
+    }
+
+    @Test fun issuesForApprovedDurationFromIssueTimeAndRejectsRepeatedIssue() = runBlocking {
+        for (duration in LoanDuration.entries) {
+            val student = if (duration == LoanDuration.DAYS_14) "student" else "another"
+            val requested = LoanDuration.entries.single { it != duration }
+            val approved = approveForCirculation(duration, student, requested)
+            val id = approved.reservation.id
+            time = checkNotNull(approved.reservation.pickupDeadlineAt) - 1.nanoseconds
+
+            val issued = success(circulation.issueReservation(id))
+            assertEquals(
+                approved.copy(reservation = approved.reservation.copy(
+                    status = ReservationStatus.ISSUED,
+                    issuedAt = time,
+                    dueAt = time + duration.days.days,
+                )),
+                issued,
+            )
+            assertEquals(issued, success(reservations.getReservation(id)))
+            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.issueReservation(id))
+        }
+        assertEquals(BookStock(3, borrowedCopies = 2), stock())
+    }
+
+    @Test fun completesReturnBeforeDueAtAndRejectsRepeatedReturn() = runBlocking {
+        val approved = approveForCirculation(LoanDuration.DAYS_14)
+        val id = approved.reservation.id
+        val issued = success(circulation.issueReservation(id))
+        time = checkNotNull(issued.reservation.dueAt) - 1.nanoseconds
+        assertEquals(issued, success(reservations.getReservation(id)))
+
+        val returned = success(circulation.completeReservation(id))
+        assertEquals(
+            issued.copy(reservation = issued.reservation.copy(
+                status = ReservationStatus.COMPLETED,
+                closedAt = time,
+                closeReason = CloseReason.RETURNED,
+            )),
+            returned,
+        )
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.completeReservation(id))
+        assertTrue(success(reservations.listReservations()).items.isEmpty())
+        assertEquals(BookStock(3), stock())
+        login("student")
+        val history = success(reservations.listMyReservations(MyReservationsQuery(ReservationGroup.COMPLETED)))
+        assertEquals(listOf(StudentReservation(returned.reservation)), history.items)
+    }
+
+    @Test fun showsOverdueAtDueAtAndUnblocksBookingsAfterReturn() = runBlocking {
+        val approved = approveForCirculation(LoanDuration.DAYS_14)
+        val id = approved.reservation.id
+        val issued = success(circulation.issueReservation(id))
+        time = checkNotNull(issued.reservation.dueAt)
+        val overdue = issued.copy(reservation = issued.reservation.copy(status = ReservationStatus.OVERDUE))
+        val overdueQuery = LibrarianReservationsQuery(status = ReservationStatus.OVERDUE)
+        assertEquals(listOf(overdue), success(reservations.listReservations(overdueQuery)).items)
+        assertEquals(overdue, success(reservations.getReservation(id)))
+        assertEquals(BookStock(3, borrowedCopies = 1), stock())
+
+        login("student")
+        assertEquals(listOf(StudentReservation(overdue.reservation)), success(reservations.listMyReservations()).items)
+        assertEquals(failure(ReservationError.OVERDUE_BLOCK), reservations.createReservation(params(available.id)))
+
+        login("librarian")
+        time += 1.hours
+        val returned = success(circulation.completeReservation(id))
+        assertEquals(
+            overdue.copy(reservation = overdue.reservation.copy(
+                status = ReservationStatus.COMPLETED,
+                closedAt = time,
+                closeReason = CloseReason.RETURNED,
+            )),
+            returned,
+        )
+        assertTrue(success(reservations.listReservations(overdueQuery)).items.isEmpty())
+        assertEquals(BookStock(3), stock())
+        login("student")
+        assertTrue(reservations.createReservation(params(available.id)) is ReservationResult.Success)
+    }
+
+    @Test fun refusesIssueAtPickupDeadlineAndOnSubsequentAttempts() = runBlocking {
+        val approved = approveForCirculation(LoanDuration.DAYS_28)
+        val id = approved.reservation.id
+        val deadline = checkNotNull(approved.reservation.pickupDeadlineAt)
+        time = deadline
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), circulation.issueReservation(id))
+        time += 1.hours
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), circulation.issueReservation(id))
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.completeReservation(id))
+        assertEquals(
+            approved.copy(reservation = approved.reservation.copy(
+                status = ReservationStatus.COMPLETED,
+                closedAt = deadline,
+                closeReason = CloseReason.PICKUP_EXPIRED,
+            )),
+            success(reservations.getReservation(id)),
+        )
+        assertEquals(BookStock(3), stock())
+    }
+
+    @Test fun refusesIssueAndReturnForUnauthorizedOrMissingReservations() = runBlocking {
+        val missing = UUID(0, 1)
+        assertEquals(failure(ReservationError.INVALID_SESSION), circulation.issueReservation(missing))
+        assertEquals(failure(ReservationError.INVALID_SESSION), circulation.completeReservation(missing))
+        login("student")
+        val id = success(reservations.createReservation(params(available.id))).reservation.id
+        assertEquals(failure(ReservationError.FORBIDDEN), circulation.issueReservation(id))
+        assertEquals(failure(ReservationError.FORBIDDEN), circulation.completeReservation(id))
+        login("librarian")
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), circulation.issueReservation(missing))
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), circulation.completeReservation(missing))
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.issueReservation(id))
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.completeReservation(id))
+        assertEquals(BookStock(3, reservedCopies = 1), stock())
+    }
+
+    private suspend fun approveForCirculation(
+        duration: LoanDuration,
+        student: String = "student",
+        requested: LoanDuration = LoanDuration.DAYS_14,
+    ): LibrarianReservation {
+        login(student)
+        val id = success(reservations.createReservation(params(available.id, requested))).reservation.id
+        login("librarian")
+        return success(decisions.approveReservation(ApproveReservationParams(id, duration)))
     }
 
     private suspend fun stock() = (catalog.getBook(available.id) as BookResult.Success).value.summary.stock

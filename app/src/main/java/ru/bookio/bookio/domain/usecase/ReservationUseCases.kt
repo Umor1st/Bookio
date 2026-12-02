@@ -6,6 +6,7 @@ import ru.bookio.bookio.domain.repository.CreateReservationParams
 import ru.bookio.bookio.domain.repository.LibrarianReservationsQuery
 import ru.bookio.bookio.domain.repository.MyReservationsQuery
 import ru.bookio.bookio.domain.repository.RejectReservationParams
+import ru.bookio.bookio.domain.repository.ReservationCirculation
 import ru.bookio.bookio.domain.repository.ReservationCreator
 import ru.bookio.bookio.domain.repository.ReservationDecisions
 import ru.bookio.bookio.domain.repository.ReservationReader
@@ -38,4 +39,12 @@ class RejectReservation(private val decisions: ReservationDecisions) {
 
 class CancelReservation(private val decisions: ReservationDecisions) {
     suspend operator fun invoke(reservationId: UUID) = decisions.cancelReservation(reservationId)
+}
+
+class IssueReservation(private val circulation: ReservationCirculation) {
+    suspend operator fun invoke(reservationId: UUID) = circulation.issueReservation(reservationId)
+}
+
+class CompleteReservation(private val circulation: ReservationCirculation) {
+    suspend operator fun invoke(reservationId: UUID) = circulation.completeReservation(reservationId)
 }

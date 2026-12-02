@@ -68,3 +68,8 @@ interface ReservationDecisions {
     suspend fun rejectReservation(params: RejectReservationParams): ReservationResult<LibrarianReservation>
     suspend fun cancelReservation(reservationId: UUID): ReservationResult<ReservationDetails>
 }
+
+interface ReservationCirculation {
+    suspend fun issueReservation(reservationId: UUID): ReservationResult<LibrarianReservation>
+    suspend fun completeReservation(reservationId: UUID): ReservationResult<LibrarianReservation>
+}

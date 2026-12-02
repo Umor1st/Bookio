@@ -19,9 +19,10 @@ class FakeCatalogDependencies(
     val uploadBookCover = UploadBookCover(repository)
     val reservations = ReservationDependencies(reservationRepository, reservationRepository)
     val reservationDecisions = ReservationDecisionDependencies(reservationRepository)
+    val reservationCirculation = ReservationCirculationDependencies(reservationRepository)
 
     private suspend fun refreshReservations() {
-        reservationRepository.refreshExpiration()
+        reservationRepository.refreshStatuses()
     }
 
     suspend fun failNextCoverUpload(failure: BookCoverUploadResult.Failure) {
