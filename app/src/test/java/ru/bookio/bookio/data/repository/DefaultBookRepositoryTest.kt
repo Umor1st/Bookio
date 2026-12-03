@@ -33,9 +33,11 @@ import ru.bookio.bookio.data.remote.AuthRemoteDataSource
 import ru.bookio.bookio.data.remote.BookRemoteDataSource
 import ru.bookio.bookio.data.remote.configureBookioClient
 import ru.bookio.bookio.di.CatalogDependencies
+import ru.bookio.bookio.di.FavoritesDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.BookReview
 import ru.bookio.bookio.domain.model.BookStock
+import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.model.CatalogPage
 import ru.bookio.bookio.domain.model.Genre
 import ru.bookio.bookio.domain.repository.AuthResult
@@ -53,6 +55,97 @@ import ru.bookio.bookio.domain.repository.UpdateBookParams
 import ru.bookio.bookio.domain.usecase.UploadBookCover
 
 class DefaultBookRepositoryTest {
+    @Test fun favoritesSendPaginationAndPreserveServerOrder() = runBlocking {
+        val newerId = UUID.fromString("20000000-0000-4000-8000-000000000009")
+        val newer = summaryJson(accepting = false, reserved = 2, borrowed = 3)
+            .replace(BOOK_ID.toString(), newerId.toString())
+        withCatalog({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v1/favorites", request.url.encodedPath)
+            assertEquals(
+                mapOf("limit" to listOf("2"), "offset" to listOf("4")),
+                request.url.parameters.entries().associate { it.key to it.value },
+            )
+            json("""{"items":[{$newer},{${summaryJson()}}],"total":11,"limit":2,"offset":4}""")
+        }, user = STUDENT) { _, _, _ ->
+            val book = BookSummary(
+                BOOK_ID, "Title", listOf("Alice", "Bob"), listOf("Fiction"), null,
+                BookStock(10, 0, 0, 10), true, null, 0,
+            )
+            val paused = book.copy(id = newerId, stock = BookStock(10, 2, 3, 5), acceptingReservations = false)
+            assertEquals(
+                BookResult.Success(CatalogPage(listOf(paused, book), 11, 2, 4)),
+                favorites.listFavorites(limit = 2, offset = 4),
+            )
+        }
+    }
+
+    @Test fun repeatedFavoriteWritesAcceptEmpty204AndReadsReturnUpdatedState() = runBlocking {
+        val requests = ArrayDeque(listOf(
+            HttpMethod.Put to "/api/v1/favorites/$BOOK_ID",
+            HttpMethod.Put to "/api/v1/favorites/$BOOK_ID",
+            HttpMethod.Get to "/api/v1/books/$BOOK_ID",
+            HttpMethod.Get to "/api/v1/favorites",
+            HttpMethod.Delete to "/api/v1/favorites/$BOOK_ID",
+            HttpMethod.Delete to "/api/v1/favorites/$BOOK_ID",
+            HttpMethod.Get to "/api/v1/books/$BOOK_ID",
+            HttpMethod.Get to "/api/v1/favorites",
+        ))
+        var saved = false
+        withCatalog({ request ->
+            assertEquals(requests.removeFirst(), request.method to request.url.encodedPath)
+            when (request.method) {
+                HttpMethod.Put, HttpMethod.Delete -> {
+                    assertTrue(request.url.parameters.names().isEmpty())
+                    assertNull(request.body.contentType)
+                    assertTrue(request.body.toByteArray().isEmpty())
+                    saved = request.method == HttpMethod.Put
+                    respond("", HttpStatusCode.NoContent)
+                }
+                else -> if (request.url.encodedPath == "/api/v1/favorites") {
+                    assertEquals(
+                        mapOf("limit" to listOf("20"), "offset" to listOf("0")),
+                        request.url.parameters.entries().associate { it.key to it.value },
+                    )
+                    val items = if (saved) "{${summaryJson()}}" else ""
+                    json("""{"items":[$items],"total":${if (saved) 1 else 0},"limit":20,"offset":0}""")
+                } else {
+                    json(detailJson(isFavorite = saved))
+                }
+            }
+        }, user = STUDENT) { catalog, _, _ ->
+            repeat(2) { assertEquals(BookResult.Success(Unit), favorites.addFavorite(BOOK_ID)) }
+            assertTrue((catalog.getBook(BOOK_ID) as BookResult.Success).value.isFavorite)
+            val added = (favorites.listFavorites() as BookResult.Success).value
+            assertEquals(listOf(BOOK_ID), added.items.map { it.id })
+
+            repeat(2) { assertEquals(BookResult.Success(Unit), favorites.removeFavorite(BOOK_ID)) }
+            assertFalse((catalog.getBook(BOOK_ID) as BookResult.Success).value.isFavorite)
+            assertEquals(BookResult.Success(CatalogPage(emptyList<BookSummary>(), 0, 20, 0)), favorites.listFavorites())
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test fun favoritesDistinguishMissingBookInvalidPaginationAndNetworkFailure() = runBlocking {
+        withCatalog({ request ->
+            when (request.method) {
+                HttpMethod.Put -> apiError(HttpStatusCode.NotFound, "BOOK_NOT_FOUND")
+                HttpMethod.Delete -> throw IOException("Disconnected")
+                else -> {
+                    assertEquals("101", request.url.parameters["limit"])
+                    assertEquals("-1", request.url.parameters["offset"])
+                    apiError(HttpStatusCode.BadRequest, "INVALID_DATA")
+                }
+            }
+        }, user = STUDENT) { _, auth, tokens ->
+            assertEquals(BookResult.Failure(BookError.BookNotFound), favorites.addFavorite(BOOK_ID))
+            assertEquals(BookResult.Failure(BookError.TemporaryFailure), favorites.removeFavorite(BOOK_ID))
+            assertEquals(BookResult.Failure(BookError.InvalidData), favorites.listFavorites(limit = 101, offset = -1))
+            assertEquals(TOKEN, auth.currentSession()?.accessToken)
+            assertEquals(TOKEN, tokens.value?.accessToken)
+        }
+    }
+
     @Test fun uploadSendsOneWebpFileAndNoContentLetsCallerReadNewCoverUrl() = runBlocking {
         val webp = "RIFF\u0004\u0000\u0000\u0000WEBP".encodeToByteArray()
         val oldUrl = "$ORIGIN/media/covers/old.webp"
@@ -421,11 +514,14 @@ class DefaultBookRepositoryTest {
             assertTrue(auth.restoreSession() is RestoreSessionResult.Restored)
             val remote = BookRemoteDataSource(client, ORIGIN)
             val books = DefaultBookRepository(remote, ProtectedRequests(auth))
-            CatalogFixture(remote).test(CatalogDependencies(books), auth, tokens)
+            CatalogFixture(remote, FavoritesDependencies(books)).test(CatalogDependencies(books), auth, tokens)
         }
     }
 
-    private class CatalogFixture(private val remote: BookRemoteDataSource) {
+    private class CatalogFixture(
+        private val remote: BookRemoteDataSource,
+        val favorites: FavoritesDependencies,
+    ) {
         fun coverUpload(auth: DefaultAuthRepository, prepare: suspend (SelectedBookCover) -> ByteArray?) =
             UploadBookCover(DefaultBookCoverRepository(remote, ProtectedRequests(auth), prepare))
     }

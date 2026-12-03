@@ -4,6 +4,9 @@ import java.util.UUID
 import ru.bookio.bookio.data.remote.RemoteApiFailure
 import ru.bookio.bookio.data.remote.StudentRemoteDataSource
 import ru.bookio.bookio.domain.model.StudentApprovalDecision
+import ru.bookio.bookio.domain.model.StudentProfilePatch
+import ru.bookio.bookio.domain.repository.StudentDirectoryQuery
+import ru.bookio.bookio.domain.repository.StudentDirectoryRepository
 import ru.bookio.bookio.domain.repository.StudentError
 import ru.bookio.bookio.domain.repository.StudentListQuery
 import ru.bookio.bookio.domain.repository.StudentRepository
@@ -12,10 +15,19 @@ import ru.bookio.bookio.domain.repository.StudentResult
 internal class DefaultStudentRepository(
     private val remote: StudentRemoteDataSource,
     private val protectedRequests: ProtectedRequests,
-) : StudentRepository {
-    override suspend fun listStudents(query: StudentListQuery) = withSession { token ->
+) : StudentRepository, StudentDirectoryRepository {
+    override suspend fun listStudents(query: StudentListQuery) =
+        listStudents(StudentDirectoryQuery(accountStatus = query.accountStatus, limit = query.limit, offset = query.offset))
+
+    override suspend fun listStudents(query: StudentDirectoryQuery) = withSession { token ->
         remote.list(token, query)
     }
+
+    override suspend fun getStudent(studentId: UUID) =
+        withSession { token -> remote.get(token, studentId) }
+
+    override suspend fun updateStudent(studentId: UUID, patch: StudentProfilePatch) =
+        withSession { token -> remote.update(token, studentId, patch) }
 
     override suspend fun updateStudentStatus(studentId: UUID, decision: StudentApprovalDecision) =
         withSession { token -> remote.updateStatus(token, studentId, decision) }
