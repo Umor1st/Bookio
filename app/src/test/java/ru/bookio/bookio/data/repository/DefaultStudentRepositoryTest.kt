@@ -30,12 +30,16 @@ import ru.bookio.bookio.data.remote.AuthRemoteDataSource
 import ru.bookio.bookio.data.remote.StudentRemoteDataSource
 import ru.bookio.bookio.data.remote.configureBookioClient
 import ru.bookio.bookio.di.AuthDependencies
+import ru.bookio.bookio.di.StudentDirectoryDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
+import ru.bookio.bookio.domain.model.MiddleNamePatch
 import ru.bookio.bookio.domain.model.Student
 import ru.bookio.bookio.domain.model.StudentApprovalDecision
 import ru.bookio.bookio.domain.model.StudentPage
+import ru.bookio.bookio.domain.model.StudentProfilePatch
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
+import ru.bookio.bookio.domain.repository.StudentDirectoryQuery
 import ru.bookio.bookio.domain.repository.StudentError
 import ru.bookio.bookio.domain.repository.StudentListQuery
 import ru.bookio.bookio.domain.repository.StudentResult
@@ -69,7 +73,99 @@ class DefaultStudentRepositoryTest {
             )
             json("""{"items":[],"total":0,"limit":20,"offset":0}""")
         }) { _, students, _ ->
-            assertEquals(StudentResult.Success(StudentPage(emptyList(), 0, 20, 0)), students.listStudents(StudentListQuery()))
+            assertEquals(
+                StudentResult.Success(StudentPage(emptyList(), 0, 20, 0)),
+                StudentDirectoryDependencies(students).listStudents(),
+            )
+        }
+    }
+
+    @Test fun directorySendsFiltersAndPaginationAndKeepsServerOrder() = runBlocking {
+        val secondId = UUID.fromString("20000000-0000-4000-8000-000000000003")
+        val second = student(AccountStatus.ACTIVE).copy(id = secondId, lastName = "Абрамов")
+        withRepository({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v1/students", request.url.encodedPath)
+            assertEquals(
+                mapOf(
+                    "accountStatus" to listOf("ACTIVE"),
+                    "grade" to listOf("8"),
+                    "classLetter" to listOf(" а "),
+                    "overdueOnly" to listOf("true"),
+                    "limit" to listOf("2"),
+                    "offset" to listOf("4"),
+                ),
+                request.url.parameters.entries().associate { it.key to it.value },
+            )
+            val first = studentJson("ACTIVE")
+            val next = studentJson("ACTIVE", lastName = second.lastName).replace(ID.toString(), secondId.toString())
+            json("""{"items":[$first,$next],"total":11,"limit":2,"offset":4}""")
+        }) { _, students, _ ->
+            val directory = StudentDirectoryDependencies(students)
+            val query = StudentDirectoryQuery(AccountStatus.ACTIVE, 8, " а ", true, 2, 4)
+            assertEquals(
+                StudentResult.Success(StudentPage(listOf(student(AccountStatus.ACTIVE), second), 11, 2, 4)),
+                directory.listStudents(query),
+            )
+        }
+    }
+
+    @Test fun directoryReadsStudentCardAndMapsOverdueFlag() = runBlocking {
+        withRepository({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v1/students/$ID", request.url.encodedPath)
+            assertTrue(request.url.parameters.entries().isEmpty())
+            json(studentJson("ACTIVE").replace("\"hasOverdue\":true", "\"hasOverdue\":false"))
+        }) { _, students, _ ->
+            assertEquals(
+                StudentResult.Success(student(AccountStatus.ACTIVE).copy(hasOverdue = false)),
+                StudentDirectoryDependencies(students).getStudent(ID),
+            )
+        }
+    }
+
+    @Test fun profilePatchSendsOnlyThePassedFieldAndMapsSavedStudent() = runBlocking {
+        withRepository({ request ->
+            assertProfilePatch(request, """{"grade":9}""")
+            json(studentJson("ACTIVE").replace("\"grade\":8", "\"grade\":9"))
+        }) { _, students, _ ->
+            assertEquals(
+                StudentResult.Success(student(AccountStatus.ACTIVE).copy(grade = 9)),
+                StudentDirectoryDependencies(students).updateStudent(ID, StudentProfilePatch(grade = 9)),
+            )
+        }
+    }
+
+    @Test fun profilePatchSendsExplicitNullToClearMiddleName() = runBlocking {
+        withRepository({ request ->
+            assertProfilePatch(request, """{"middleName":null}""")
+            json(studentJson("ACTIVE"))
+        }) { _, students, _ ->
+            assertEquals(
+                StudentResult.Success(student(AccountStatus.ACTIVE)),
+                StudentDirectoryDependencies(students).updateStudent(
+                    ID,
+                    StudentProfilePatch(middleName = MiddleNamePatch.Set(null)),
+                ),
+            )
+        }
+    }
+
+    @Test fun directoryMapsStudentNotFoundAndInvalidData() = runBlocking {
+        withRepository({ request ->
+            if (request.method == HttpMethod.Get) {
+                apiError(HttpStatusCode.NotFound, "STUDENT_NOT_FOUND")
+            } else {
+                assertProfilePatch(request, """{"lastName":""}""")
+                apiError(HttpStatusCode.BadRequest, "INVALID_DATA")
+            }
+        }) { _, students, _ ->
+            val directory = StudentDirectoryDependencies(students)
+            assertEquals(StudentResult.Failure(StudentError.STUDENT_NOT_FOUND), directory.getStudent(ID))
+            assertEquals(
+                StudentResult.Failure(StudentError.INVALID_DATA),
+                directory.updateStudent(ID, StudentProfilePatch(lastName = "")),
+            )
         }
     }
 
@@ -178,6 +274,15 @@ class DefaultStudentRepositoryTest {
             assertTrue(refreshed)
             assertEquals(AccountStatus.PENDING, auth.currentSession()?.user?.status)
         }
+    }
+
+    private fun assertProfilePatch(request: HttpRequestData, expectedJson: String) {
+        assertEquals(HttpMethod.Patch, request.method)
+        assertEquals("/api/v1/students/$ID", request.url.encodedPath)
+        assertTrue(request.url.parameters.entries().isEmpty())
+        val body = request.body as OutgoingContent.ByteArrayContent
+        assertEquals(ContentType.Application.Json, body.contentType?.withoutParameters())
+        assertEquals(expectedJson, body.bytes().decodeToString())
     }
 
     private suspend fun withRepository(
