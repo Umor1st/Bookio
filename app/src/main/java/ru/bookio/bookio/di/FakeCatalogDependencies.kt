@@ -16,6 +16,7 @@ class FakeCatalogDependencies(
     private val reservationRepository = FakeReservationRepository(authRepository, repository, overdueStudentIds, now)
 
     val catalog = CatalogDependencies(repository)
+    val favorites = FavoritesDependencies(repository)
     val uploadBookCover = UploadBookCover(repository)
     val reservations = ReservationDependencies(reservationRepository, reservationRepository)
     val reservationDecisions = ReservationDecisionDependencies(reservationRepository)

@@ -11,6 +11,7 @@ import ru.bookio.bookio.domain.model.BookStock
 import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.model.CatalogPage
 import ru.bookio.bookio.domain.model.Genre
+import ru.bookio.bookio.domain.model.User
 import ru.bookio.bookio.domain.model.UserRole
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.BookChange
@@ -22,6 +23,7 @@ import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookRepository
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.CreateBookParams
+import ru.bookio.bookio.domain.repository.FavoritesRepository
 import ru.bookio.bookio.domain.repository.ReservationResult
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.UpdateBookParams
@@ -31,7 +33,7 @@ class FakeBookRepository internal constructor(
     books: List<BookDetail> = defaultFakeBooks(),
     private val now: () -> Instant,
     private val refreshReservations: suspend () -> Unit,
-) : BookRepository, BookCoverRepository {
+) : BookRepository, BookCoverRepository, FavoritesRepository {
     constructor(
         authRepository: AuthRepository,
         books: List<BookDetail> = defaultFakeBooks(),
@@ -39,6 +41,7 @@ class FakeBookRepository internal constructor(
     ) : this(authRepository, books, now, {})
 
     private val booksById = books.associateBy { it.summary.id }.toMutableMap()
+    private val favoritesByStudent = mutableMapOf<String, MutableSet<UUID>>()
     private val genresByName = mutableMapOf<String, Genre>()
     private val mutex = Mutex()
     private var nextError: BookError? = null
@@ -56,15 +59,16 @@ class FakeBookRepository internal constructor(
         mutex.withLock { nextCoverFailure = failure }
     }
 
-    internal suspend fun reservationBook(bookId: UUID): BookDetail =
-        mutex.withLock { booksById.getValue(bookId) }
+    internal suspend fun reservationBook(bookId: UUID, studentId: String? = null): BookDetail =
+        mutex.withLock { booksById.getValue(bookId).withFavoriteFor(studentId) }
 
     internal suspend fun <T> reserveCopy(
         bookId: UUID,
+        studentId: String,
         create: (BookDetail?) -> ReservationResult<T>,
     ): ReservationResult<T> = mutex.withLock {
         val book = booksById[bookId]?.takeIf { it.archivedAt == null }
-        val result = create(book)
+        val result = create(book?.withFavoriteFor(studentId))
         if (result is ReservationResult.Success) {
             val current = checkNotNull(book)
             val summary = current.summary
@@ -120,7 +124,7 @@ class FakeBookRepository internal constructor(
         }
 
     override suspend fun listBooks(query: BookListQuery): BookResult<CatalogPage<BookSummary>> =
-        catalogOperation(librarianOnly = query.archived) {
+        catalogOperation(requiredRole = UserRole.LIBRARIAN.takeIf { query.archived }) {
             if (!validPage(query.limit, query.offset) || query.year?.let { it !in 1..2100 } == true) {
                 return@catalogOperation failure(BookError.InvalidData)
             }
@@ -147,13 +151,39 @@ class FakeBookRepository internal constructor(
             BookResult.Success(matches.page(query.limit, query.offset))
         }
 
-    override suspend fun getBook(bookId: UUID): BookResult<BookDetail> = catalogOperation { role ->
+    override suspend fun getBook(bookId: UUID): BookResult<BookDetail> = catalogOperation { user ->
         val book = booksById[bookId]
-        if (book == null || book.archivedAt != null && role != UserRole.LIBRARIAN) {
+        if (book == null || book.archivedAt != null && user.role != UserRole.LIBRARIAN) {
             return@catalogOperation failure(BookError.BookNotFound)
         }
-        BookResult.Success(book)
+        BookResult.Success(book.withFavoriteFor(user.id.takeIf { user.role == UserRole.STUDENT }))
     }
+
+    override suspend fun listFavorites(limit: Int, offset: Int): BookResult<CatalogPage<BookSummary>> =
+        catalogOperation(requiredRole = UserRole.STUDENT) { student ->
+            if (!validPage(limit, offset)) return@catalogOperation failure(BookError.InvalidData)
+            val matches = favoritesByStudent[student.id].orEmpty()
+                .map(booksById::getValue)
+                .filter { it.archivedAt == null }
+                .sortedWith(bookOrder)
+                .map { it.summary }
+            BookResult.Success(matches.page(limit, offset))
+        }
+
+    override suspend fun addFavorite(bookId: UUID): BookResult<Unit> =
+        catalogOperation(requiredRole = UserRole.STUDENT) { student ->
+            booksById[bookId]?.takeIf { it.archivedAt == null }
+                ?: return@catalogOperation failure(BookError.BookNotFound)
+            favoritesByStudent.getOrPut(student.id) { mutableSetOf() }.add(bookId)
+            BookResult.Success(Unit)
+        }
+
+    override suspend fun removeFavorite(bookId: UUID): BookResult<Unit> =
+        catalogOperation(requiredRole = UserRole.STUDENT) { student ->
+            if (bookId !in booksById) return@catalogOperation failure(BookError.BookNotFound)
+            favoritesByStudent[student.id]?.remove(bookId)
+            BookResult.Success(Unit)
+        }
 
     override suspend fun listGenres(limit: Int, offset: Int): BookResult<CatalogPage<Genre>> =
         catalogOperation {
@@ -169,7 +199,7 @@ class FakeBookRepository internal constructor(
         }
 
     override suspend fun createBook(params: CreateBookParams): BookResult<BookDetail> =
-        catalogOperation(librarianOnly = true) {
+        catalogOperation(requiredRole = UserRole.LIBRARIAN) {
             val title = requiredText(params.title, 255)
             val authors = normalizeNames(params.authors, 200)
             val genres = normalizeGenres(params.genres)
@@ -195,7 +225,7 @@ class FakeBookRepository internal constructor(
         }
 
     override suspend fun updateBook(bookId: UUID, params: UpdateBookParams): BookResult<BookDetail> =
-        catalogOperation(librarianOnly = true) {
+        catalogOperation(requiredRole = UserRole.LIBRARIAN) {
             if (params == UpdateBookParams()) return@catalogOperation failure(BookError.InvalidData)
             val title = params.title.normalize { requiredText(it, 255) }
             val authors = params.authors.normalize { normalizeNames(it, 200) }
@@ -235,7 +265,7 @@ class FakeBookRepository internal constructor(
         }
 
     override suspend fun archiveBook(bookId: UUID): BookResult<Unit> =
-        catalogOperation(librarianOnly = true) {
+        catalogOperation(requiredRole = UserRole.LIBRARIAN) {
             val book = booksById[bookId] ?: return@catalogOperation failure(BookError.BookNotFound)
             if (book.archivedAt == null) {
                 val stock = book.summary.stock
@@ -253,7 +283,7 @@ class FakeBookRepository internal constructor(
         }
 
     override suspend fun restoreBook(bookId: UUID): BookResult<BookDetail> =
-        catalogOperation(librarianOnly = true) {
+        catalogOperation(requiredRole = UserRole.LIBRARIAN) {
             val book = booksById[bookId] ?: return@catalogOperation failure(BookError.BookNotFound)
             if (book.archivedAt == null) return@catalogOperation BookResult.Success(book)
 
@@ -265,8 +295,8 @@ class FakeBookRepository internal constructor(
         }
 
     private suspend fun <T> catalogOperation(
-        librarianOnly: Boolean = false,
-        action: (UserRole) -> BookResult<T>,
+        requiredRole: UserRole? = null,
+        action: (User) -> BookResult<T>,
     ): BookResult<T> {
         // Reservation changes acquire the reservation lock before the book lock.
         refreshReservations()
@@ -276,15 +306,18 @@ class FakeBookRepository internal constructor(
                 return@withLock failure(it)
             }
             val user = authRepository.currentSession()?.user ?: return@withLock failure(BookError.InvalidSession)
-            if (librarianOnly && user.role != UserRole.LIBRARIAN) return@withLock failure(BookError.Forbidden)
+            if (requiredRole != null && user.role != requiredRole) return@withLock failure(BookError.Forbidden)
             if (user.status != AccountStatus.ACTIVE) return@withLock failure(BookError.AccountNotApproved)
             try {
-                action(user.role)
+                action(user)
             } catch (_: InvalidBookData) {
                 failure(BookError.InvalidData)
             }
         }
     }
+
+    private fun BookDetail.withFavoriteFor(studentId: String?): BookDetail =
+        copy(isFavorite = studentId != null && summary.id in favoritesByStudent[studentId].orEmpty())
 
     private fun save(book: BookDetail): BookResult.Success<BookDetail> {
         booksById[book.summary.id] = book

@@ -49,7 +49,7 @@ internal class FakeReservationRepository(
     override suspend fun createReservation(params: CreateReservationParams): ReservationResult<StudentReservation> =
         operation(UserRole.STUDENT) { user, time ->
             val student = user.toStudentBrief()
-            books.reserveCopy(params.bookId) { book ->
+            books.reserveCopy(params.bookId, user.id) { book ->
                 when {
                     book == null -> failure(ReservationError.BOOK_NOT_FOUND)
                     hasOverdue(student.id) -> failure(ReservationError.OVERDUE_BLOCK)
@@ -68,7 +68,7 @@ internal class FakeReservationRepository(
                             createdAt = time,
                         )
                         entries[reservation.id] = Entry(reservation, student)
-                        ReservationResult.Success(StudentReservation(reservation))
+                        ReservationResult.Success(StudentReservation(reservation, isFavorite = book.isFavorite))
                     }
                 }
             }
@@ -80,7 +80,7 @@ internal class FakeReservationRepository(
             val active = query.group == ReservationGroup.ACTIVE
             page(query.limit, query.offset, matching = {
                 it.student.id == studentId && it.reservation.status.isActive == active
-            }) { StudentReservation(it.withCurrentBook()) }
+            }) { it.studentDetails(user.id) }
         }
 
     override suspend fun listReservations(
@@ -96,7 +96,7 @@ internal class FakeReservationRepository(
         operation { user, _ ->
             val entry = visibleEntry(reservationId, user)
                 ?: return@operation failure(ReservationError.RESERVATION_NOT_FOUND)
-            ReservationResult.Success(entry.copy(reservation = entry.withCurrentBook()).detailsFor(user.role))
+            ReservationResult.Success(entry.detailsFor(user))
         }
 
     override suspend fun approveReservation(params: ApproveReservationParams): ReservationResult<LibrarianReservation> =
@@ -152,7 +152,7 @@ internal class FakeReservationRepository(
                 UserRole.LIBRARIAN -> CloseReason.CANCELLED_BY_LIBRARIAN
             }
             val cancelled = reservation.copy(status = ReservationStatus.COMPLETED, closedAt = time, closeReason = reason)
-            ReservationResult.Success(close(entry, cancelled).detailsFor(user.role))
+            ReservationResult.Success(close(entry, cancelled).detailsFor(user))
         }
 
     override suspend fun issueReservation(reservationId: UUID): ReservationResult<LibrarianReservation> =
@@ -243,9 +243,14 @@ internal class FakeReservationRepository(
     private fun visibleEntry(reservationId: UUID, user: User): Entry? =
         entries[reservationId]?.takeIf { user.role == UserRole.LIBRARIAN || it.student.id == UUID.fromString(user.id) }
 
-    private fun Entry.detailsFor(role: UserRole): ReservationDetails = when (role) {
-        UserRole.STUDENT -> StudentReservation(reservation)
-        UserRole.LIBRARIAN -> LibrarianReservation(reservation, student)
+    private suspend fun Entry.detailsFor(user: User): ReservationDetails = when (user.role) {
+        UserRole.STUDENT -> studentDetails(user.id)
+        UserRole.LIBRARIAN -> LibrarianReservation(withCurrentBook(), student)
+    }
+
+    private suspend fun Entry.studentDetails(studentId: String): StudentReservation {
+        val book = books.reservationBook(reservation.bookId, studentId)
+        return StudentReservation(reservation.copy(book = book.toBookForReservation()), isFavorite = book.isFavorite)
     }
 
     private suspend fun <T> operation(
