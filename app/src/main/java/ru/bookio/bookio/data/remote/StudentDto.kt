@@ -2,9 +2,14 @@ package ru.bookio.bookio.data.remote
 
 import java.util.UUID
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import ru.bookio.bookio.domain.model.AccountStatus
+import ru.bookio.bookio.domain.model.MiddleNamePatch
 import ru.bookio.bookio.domain.model.Student
 import ru.bookio.bookio.domain.model.StudentPage
+import ru.bookio.bookio.domain.model.StudentProfilePatch
 
 @Serializable
 internal class StudentResponse(
@@ -45,3 +50,14 @@ internal class StudentListResponse(
 
 @Serializable
 internal class UpdateStudentStatusRequest(val status: String)
+
+internal fun StudentProfilePatch.toRequest() = buildJsonObject {
+    lastName?.let { put("lastName", it) }
+    firstName?.let { put("firstName", it) }
+    if (middleName is MiddleNamePatch.Set) {
+        val value = middleName.value
+        if (value == null) put("middleName", JsonNull) else put("middleName", value)
+    }
+    grade?.let { put("grade", it) }
+    classLetter?.let { put("classLetter", it) }
+}

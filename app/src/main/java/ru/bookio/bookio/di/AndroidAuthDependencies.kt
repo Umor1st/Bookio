@@ -22,6 +22,7 @@ import ru.bookio.bookio.domain.usecase.UploadBookCover
 object AndroidAuthDependencies {
     private class Dependencies(
         val auth: AuthDependencies,
+        val studentDirectory: StudentDirectoryDependencies,
         val catalog: CatalogDependencies,
         val uploadBookCover: UploadBookCover,
         val reservations: ReservationDependencies,
@@ -32,6 +33,8 @@ object AndroidAuthDependencies {
     private var instance: Dependencies? = null
 
     fun get(context: Context): AuthDependencies = dependencies(context).auth
+
+    fun getStudentDirectory(context: Context): StudentDirectoryDependencies = dependencies(context).studentDirectory
 
     fun getCatalog(context: Context): CatalogDependencies = dependencies(context).catalog
 
@@ -63,6 +66,7 @@ object AndroidAuthDependencies {
         val reservations = DefaultReservationRepository(ReservationRemoteDataSource(client, origin), protectedRequests)
         Dependencies(
             AuthDependencies(auth, students),
+            StudentDirectoryDependencies(students),
             CatalogDependencies(books),
             UploadBookCover(covers),
             ReservationDependencies(reservations, reservations),
