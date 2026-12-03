@@ -23,6 +23,21 @@ data class StudentPage(
     val offset: Int,
 )
 
+data class StudentProfilePatch(
+    val lastName: String? = null,
+    val firstName: String? = null,
+    val middleName: MiddleNamePatch = MiddleNamePatch.Unchanged,
+    val grade: Int? = null,
+    val classLetter: String? = null,
+)
+
+sealed interface MiddleNamePatch {
+    data object Unchanged : MiddleNamePatch
+
+    /** A null or blank value clears the middle name. */
+    data class Set(val value: String?) : MiddleNamePatch
+}
+
 enum class StudentApprovalDecision(val status: AccountStatus) {
     APPROVE(AccountStatus.ACTIVE),
     REJECT(AccountStatus.REJECTED),
