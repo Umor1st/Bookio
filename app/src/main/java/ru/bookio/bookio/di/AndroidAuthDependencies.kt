@@ -24,6 +24,7 @@ object AndroidAuthDependencies {
         val auth: AuthDependencies,
         val studentDirectory: StudentDirectoryDependencies,
         val catalog: CatalogDependencies,
+        val favorites: FavoritesDependencies,
         val uploadBookCover: UploadBookCover,
         val reservations: ReservationDependencies,
         val reservationDecisions: ReservationDecisionDependencies,
@@ -37,6 +38,8 @@ object AndroidAuthDependencies {
     fun getStudentDirectory(context: Context): StudentDirectoryDependencies = dependencies(context).studentDirectory
 
     fun getCatalog(context: Context): CatalogDependencies = dependencies(context).catalog
+
+    fun getFavorites(context: Context): FavoritesDependencies = dependencies(context).favorites
 
     fun getUploadBookCover(context: Context): UploadBookCover = dependencies(context).uploadBookCover
 
@@ -68,6 +71,7 @@ object AndroidAuthDependencies {
             AuthDependencies(auth, students),
             StudentDirectoryDependencies(students),
             CatalogDependencies(books),
+            FavoritesDependencies(books),
             UploadBookCover(covers),
             ReservationDependencies(reservations, reservations),
             ReservationDecisionDependencies(reservations),

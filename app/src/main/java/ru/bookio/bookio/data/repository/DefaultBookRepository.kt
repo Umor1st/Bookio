@@ -12,15 +12,23 @@ import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookRepository
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.CreateBookParams
+import ru.bookio.bookio.domain.repository.FavoritesRepository
 import ru.bookio.bookio.domain.repository.UpdateBookParams
 
 internal class DefaultBookRepository(
     private val remote: BookRemoteDataSource,
     private val protectedRequests: ProtectedRequests,
-) : BookRepository {
+) : BookRepository, FavoritesRepository {
     override suspend fun listBooks(query: BookListQuery) = withSession { remote.list(it, query) }
 
     override suspend fun getBook(bookId: UUID) = withSession { remote.get(it, bookId) }
+
+    override suspend fun listFavorites(limit: Int, offset: Int) =
+        withSession { remote.listFavorites(it, limit, offset) }
+
+    override suspend fun addFavorite(bookId: UUID) = withSession { remote.addFavorite(it, bookId) }
+
+    override suspend fun removeFavorite(bookId: UUID) = withSession { remote.removeFavorite(it, bookId) }
 
     override suspend fun listGenres(limit: Int, offset: Int) = withSession { remote.listGenres(it, limit, offset) }
 

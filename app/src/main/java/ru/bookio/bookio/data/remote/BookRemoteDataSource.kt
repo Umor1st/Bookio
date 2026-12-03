@@ -10,6 +10,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
@@ -28,6 +29,7 @@ import ru.bookio.bookio.domain.repository.UpdateBookParams
 internal class BookRemoteDataSource(private val client: HttpClient, origin: String) {
     private val booksUrl = "$origin/api/v1/books"
     private val genresUrl = "$origin/api/v1/genres"
+    private val favoritesUrl = "$origin/api/v1/favorites"
 
     suspend fun list(token: String, query: BookListQuery): CatalogPage<BookSummary> =
         request(HttpStatusCode.OK, {
@@ -48,6 +50,25 @@ internal class BookRemoteDataSource(private val client: HttpClient, origin: Stri
         request(HttpStatusCode.OK, {
             client.get("$booksUrl/$id") { bearerAuth(token) }
         }) { body<BookDetailResponse>().toDomain() }
+
+    suspend fun listFavorites(token: String, limit: Int, offset: Int): CatalogPage<BookSummary> =
+        request(HttpStatusCode.OK, {
+            client.get(favoritesUrl) {
+                bearerAuth(token)
+                parameter("limit", limit)
+                parameter("offset", offset)
+            }
+        }) { body<CatalogPageResponse<BookSummaryResponse>>().toDomain(BookSummaryResponse::toDomain) }
+
+    suspend fun addFavorite(token: String, bookId: UUID): Unit =
+        request(HttpStatusCode.NoContent, {
+            client.put("$favoritesUrl/$bookId") { bearerAuth(token) }
+        }) {}
+
+    suspend fun removeFavorite(token: String, bookId: UUID): Unit =
+        request(HttpStatusCode.NoContent, {
+            client.delete("$favoritesUrl/$bookId") { bearerAuth(token) }
+        }) {}
 
     suspend fun listGenres(token: String, limit: Int, offset: Int): CatalogPage<Genre> =
         request(HttpStatusCode.OK, {
