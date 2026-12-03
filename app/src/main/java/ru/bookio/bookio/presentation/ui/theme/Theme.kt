@@ -10,26 +10,23 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
+/** Палитры экранов следуют системной светлой или тёмной теме, в том числе в Preview. */
+@Composable
+fun bookioAuthColors(): AuthColors = if (isSystemInDarkTheme()) BookioColors.darkAuth else BookioColors.lightAuth
+
+@Composable
+fun bookioCatalogColors(): CatalogColors = if (isSystemInDarkTheme()) BookioColors.darkCatalog else BookioColors.lightCatalog
+
 private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+    primary = MaterialDarkPrimary,
+    secondary = MaterialDarkSecondary,
+    tertiary = MaterialDarkTertiary
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    primary = MaterialLightPrimary,
+    secondary = MaterialLightSecondary,
+    tertiary = MaterialLightTertiary
 )
 
 @Composable
