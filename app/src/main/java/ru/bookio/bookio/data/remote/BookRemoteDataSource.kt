@@ -25,6 +25,7 @@ import ru.bookio.bookio.domain.model.CatalogPage
 import ru.bookio.bookio.domain.model.Genre
 import ru.bookio.bookio.domain.model.ReviewWriteResult
 import ru.bookio.bookio.domain.repository.BookListQuery
+import ru.bookio.bookio.domain.repository.BookSort
 import ru.bookio.bookio.domain.repository.CreateBookParams
 import ru.bookio.bookio.domain.repository.SaveMyReviewParams
 import ru.bookio.bookio.domain.repository.UpdateBookParams
@@ -43,6 +44,11 @@ internal class BookRemoteDataSource(private val client: HttpClient, origin: Stri
                 parameter("publisher", query.publisher)
                 parameter("year", query.year)
                 query.genreIds.forEach { parameter("genreId", it) }
+                parameter("sort", when (query.sort) {
+                    BookSort.DEFAULT -> "default"
+                    BookSort.RATING_DESC -> "rating_desc"
+                    BookSort.RATING_ASC -> "rating_asc"
+                })
                 parameter("archived", query.archived)
                 parameter("limit", query.limit)
                 parameter("offset", query.offset)
