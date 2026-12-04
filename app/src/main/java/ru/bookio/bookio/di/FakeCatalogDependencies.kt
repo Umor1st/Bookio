@@ -12,7 +12,13 @@ class FakeCatalogDependencies(
     overdueStudentIds: Set<UUID> = emptySet(),
     now: () -> Instant = { Clock.System.now() },
 ) {
-    private val repository = FakeBookRepository(authRepository, now = now, refreshReservations = ::refreshReservations)
+    private val repository = FakeBookRepository(
+        authRepository,
+        books = defaultFakeBooks() + ratingSortFakeBooks(),
+        now = now,
+        refreshReservations = ::refreshReservations,
+        initialReviews = ratingSortFakeReviews(),
+    )
     private val reservationRepository = FakeReservationRepository(authRepository, repository, overdueStudentIds, now)
 
     val catalog = CatalogDependencies(repository)

@@ -26,6 +26,7 @@ import ru.bookio.bookio.domain.repository.BookError
 import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookRepository
 import ru.bookio.bookio.domain.repository.BookResult
+import ru.bookio.bookio.domain.repository.BookSort
 import ru.bookio.bookio.domain.repository.CreateBookParams
 import ru.bookio.bookio.domain.repository.FavoritesRepository
 import ru.bookio.bookio.domain.repository.ReservationResult
@@ -41,6 +42,7 @@ class FakeBookRepository internal constructor(
     books: List<BookDetail> = defaultFakeBooks(),
     private val now: () -> Instant,
     private val refreshReservations: suspend () -> Unit,
+    initialReviews: List<BookReview> = emptyList(),
 ) : BookRepository, BookCoverRepository, FavoritesRepository, ReviewRepository {
     constructor(
         authRepository: AuthRepository,
@@ -59,6 +61,11 @@ class FakeBookRepository internal constructor(
 
     init {
         books.flatMap { it.summary.genres }.forEach(::resolveGenre)
+        for ((bookId, reviews) in initialReviews.groupBy { it.bookId }) {
+            // Fixture authors are separate from sign-in accounts.
+            reviewsByBook[bookId] = reviews.associateBy { it.id.toString() }.toMutableMap()
+            updateReviewSummary(booksById.getValue(bookId), myReview = null)
+        }
     }
 
     suspend fun failNext(error: BookError = BookError.TemporaryFailure) {
@@ -146,6 +153,11 @@ class FakeBookRepository internal constructor(
             val search = query.search?.trim().orEmpty()
             val author = query.author?.trim()
             val publisher = query.publisher?.trim()
+            val order = when (query.sort) {
+                BookSort.DEFAULT -> bookOrder
+                BookSort.RATING_DESC -> ratingOrder(reverseOrder<Double>())
+                BookSort.RATING_ASC -> ratingOrder(naturalOrder<Double>())
+            }
             val matches = booksById.values.asSequence()
                 .filter { (it.archivedAt != null) == query.archived }
                 .filter {
@@ -159,7 +171,7 @@ class FakeBookRepository internal constructor(
                     query.genreIds.isEmpty() ||
                         it.summary.genres.any { name -> genresByName.getValue(name.lowercase()).id in query.genreIds }
                 }
-                .sortedWith(bookOrder)
+                .sortedWith(order)
                 .map { it.summary }
                 .toList()
             BookResult.Success(matches.page(query.limit, query.offset))
@@ -405,6 +417,15 @@ class FakeBookRepository internal constructor(
             canReview = archivedAt == null && canReview(bookId, studentId),
             myReview = studentId?.let { reviewsByBook[bookId]?.get(it) },
         )
+    }
+
+    private fun ratingOrder(direction: Comparator<Double>): Comparator<BookDetail> {
+        val averages = reviewsByBook.mapValues { (_, reviews) ->
+            val ratings = reviews.values
+            if (ratings.isEmpty()) null else ratings.sumOf { it.rating.toLong() }.toDouble() / ratings.size
+        }
+        return compareBy<BookDetail, Double?>(nullsLast(direction)) { averages[it.summary.id] }
+            .thenBy { it.summary.id.toString() }
     }
 
     private fun updateReviewSummary(book: BookDetail, myReview: BookReview?): ReviewWriteResult {

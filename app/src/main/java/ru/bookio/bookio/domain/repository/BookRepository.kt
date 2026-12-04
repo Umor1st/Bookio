@@ -6,6 +6,12 @@ import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.model.CatalogPage
 import ru.bookio.bookio.domain.model.Genre
 
+enum class BookSort {
+    DEFAULT,
+    RATING_DESC,
+    RATING_ASC,
+}
+
 data class BookListQuery(
     val search: String? = null,
     val author: String? = null,
@@ -15,6 +21,7 @@ data class BookListQuery(
     val archived: Boolean = false,
     val limit: Int = 20,
     val offset: Int = 0,
+    val sort: BookSort = BookSort.DEFAULT,
 )
 
 data class CreateBookParams(
