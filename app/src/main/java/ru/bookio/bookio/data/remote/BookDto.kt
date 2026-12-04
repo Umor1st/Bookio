@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import ru.bookio.bookio.domain.model.BookDetail
-import ru.bookio.bookio.domain.model.BookReview
 import ru.bookio.bookio.domain.model.BookStock
 import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.model.CatalogPage
@@ -97,22 +96,6 @@ internal class BookDetailResponse(
         isFavorite = isFavorite,
         canReview = canReview,
         myReview = myReview?.toDomain(),
-    )
-}
-
-@Serializable
-internal class BookReviewResponse(
-    val id: String,
-    val author: String,
-    val bookId: String,
-    val rating: Int,
-    val text: String,
-    val createdAt: String,
-    val updatedAt: String,
-) {
-    fun toDomain() = BookReview(
-        parseCatalogId(id), author, parseCatalogId(bookId), rating, text,
-        Instant.parse(createdAt), Instant.parse(updatedAt),
     )
 }
 

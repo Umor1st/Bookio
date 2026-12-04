@@ -19,11 +19,14 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import java.util.UUID
 import ru.bookio.bookio.domain.model.BookDetail
+import ru.bookio.bookio.domain.model.BookReview
 import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.model.CatalogPage
 import ru.bookio.bookio.domain.model.Genre
+import ru.bookio.bookio.domain.model.ReviewWriteResult
 import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.CreateBookParams
+import ru.bookio.bookio.domain.repository.SaveMyReviewParams
 import ru.bookio.bookio.domain.repository.UpdateBookParams
 
 internal class BookRemoteDataSource(private val client: HttpClient, origin: String) {
@@ -50,6 +53,37 @@ internal class BookRemoteDataSource(private val client: HttpClient, origin: Stri
         request(HttpStatusCode.OK, {
             client.get("$booksUrl/$id") { bearerAuth(token) }
         }) { body<BookDetailResponse>().toDomain() }
+
+    suspend fun listReviews(token: String, bookId: UUID, limit: Int, offset: Int): CatalogPage<BookReview> =
+        request(HttpStatusCode.OK, {
+            client.get("$booksUrl/$bookId/reviews") {
+                bearerAuth(token)
+                parameter("limit", limit)
+                parameter("offset", offset)
+            }
+        }) { body<CatalogPageResponse<BookReviewResponse>>().toDomain(BookReviewResponse::toDomain) }
+
+    suspend fun saveMyReview(token: String, params: SaveMyReviewParams): ReviewWriteResult =
+        request(HttpStatusCode.OK, {
+            client.put("$booksUrl/${params.bookId}/my-review") {
+                bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(ReviewRequest(params.rating.stars, params.text))
+            }
+        }) {
+            val result = body<ReviewWriteResponse>().toDomain()
+            require(result.myReview?.bookId == params.bookId && result.reviewCount > 0)
+            result
+        }
+
+    suspend fun deleteMyReview(token: String, bookId: UUID): ReviewWriteResult =
+        request(HttpStatusCode.OK, {
+            client.delete("$booksUrl/$bookId/my-review") { bearerAuth(token) }
+        }) {
+            val result = body<ReviewWriteResponse>().toDomain()
+            require(result.myReview == null)
+            result
+        }
 
     suspend fun listFavorites(token: String, limit: Int, offset: Int): CatalogPage<BookSummary> =
         request(HttpStatusCode.OK, {

@@ -17,6 +17,7 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets.ISO_8859_1
 import java.util.UUID
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -31,15 +32,19 @@ import ru.bookio.bookio.data.local.StoredToken
 import ru.bookio.bookio.data.local.TokenStore
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
 import ru.bookio.bookio.data.remote.BookRemoteDataSource
+import ru.bookio.bookio.data.remote.BookReviewResponse
 import ru.bookio.bookio.data.remote.configureBookioClient
 import ru.bookio.bookio.di.CatalogDependencies
 import ru.bookio.bookio.di.FavoritesDependencies
+import ru.bookio.bookio.di.ReviewDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.BookReview
 import ru.bookio.bookio.domain.model.BookStock
 import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.model.CatalogPage
 import ru.bookio.bookio.domain.model.Genre
+import ru.bookio.bookio.domain.model.ReviewRating
+import ru.bookio.bookio.domain.model.ReviewWriteResult
 import ru.bookio.bookio.domain.repository.AuthResult
 import ru.bookio.bookio.domain.repository.BookCoverServerError
 import ru.bookio.bookio.domain.repository.BookCoverUploadResult
@@ -50,11 +55,139 @@ import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.CreateBookParams
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
+import ru.bookio.bookio.domain.repository.ReviewError
+import ru.bookio.bookio.domain.repository.ReviewResult
+import ru.bookio.bookio.domain.repository.SaveMyReviewParams
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.UpdateBookParams
 import ru.bookio.bookio.domain.usecase.UploadBookCover
 
 class DefaultBookRepositoryTest {
+    @Test fun reviewsSendPaginationAndPreserveServerOrderAndPublicAuthor() = runBlocking {
+        val first = BookReview(OTHER_GENRE_ID, "Иван П.", BOOK_ID, 4, "Первая", NOW, NOW)
+        val second = first.copy(id = GENRE_ID, author = "Анна С.", rating = 5, text = "Вторая")
+        val authorFields = BookReviewResponse.serializer().descriptor.let { schema ->
+            (0 until schema.elementsCount).map(schema::getElementName).toSet()
+        }
+        assertEquals(setOf("id", "author", "bookId", "rating", "text", "createdAt", "updatedAt"), authorFields)
+
+        withCatalog({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v1/books/$BOOK_ID/reviews", request.url.encodedPath)
+            assertEquals("2", request.url.parameters["limit"])
+            assertEquals("4", request.url.parameters["offset"])
+            json("""{"items":[${reviewJson(first)},${reviewJson(second)}],"total":8,"limit":2,"offset":4}""")
+        }) { _, _, _ ->
+            assertEquals(
+                ReviewResult.Success(CatalogPage(listOf(first, second), 8, 2, 4)),
+                reviews.listBookReviews(BOOK_ID, limit = 2, offset = 4),
+            )
+        }
+    }
+
+    @Test fun saveCreatesAndEditsReviewAndListCanBeReloadedAfterBothWrites() = runBlocking {
+        val created = BookReview(GENRE_ID, "Иван П.", BOOK_ID, 4, "Текст", NOW, NOW)
+        val edited = created.copy(rating = 5, text = "Исправленный текст", updatedAt = NOW + 1.seconds)
+        val writes = ArrayDeque(listOf(created to 3.8, edited to 4.1))
+        var saved: BookReview? = null
+        withCatalog({ request ->
+            val path = "/api/v1/books/$BOOK_ID"
+            when (request.method) {
+                HttpMethod.Put -> {
+                    val (next, average) = writes.removeFirst()
+                    assertEquals("$path/my-review", request.url.encodedPath)
+                    val inputText = if (next == created) "  Текст  " else next.text
+                    assertJsonBody(request, """{"rating":${next.rating},"text":"$inputText"}""")
+                    saved = next
+                    json("""{"myReview":${reviewJson(next)},"averageRating":$average,"reviewCount":3}""")
+                }
+                HttpMethod.Get -> {
+                    assertEquals("$path/reviews", request.url.encodedPath)
+                    json("""{"items":[${reviewJson(checkNotNull(saved))}],"total":3,"limit":1,"offset":0}""")
+                }
+                else -> error("Unexpected review request: ${request.method}")
+            }
+        }, user = STUDENT) { _, _, _ ->
+            assertEquals(
+                ReviewResult.Success(ReviewWriteResult(created, 3.8, 3)),
+                reviews.saveMyReview(SaveMyReviewParams(BOOK_ID, ReviewRating.FOUR, "  Текст  ")),
+            )
+            assertEquals(ReviewResult.Success(CatalogPage(listOf(created), 3, 1, 0)), reviews.listBookReviews(BOOK_ID, 1))
+            assertEquals(
+                ReviewResult.Success(ReviewWriteResult(edited, 4.1, 3)),
+                reviews.saveMyReview(SaveMyReviewParams(BOOK_ID, ReviewRating.FIVE, edited.text)),
+            )
+            assertEquals(ReviewResult.Success(CatalogPage(listOf(edited), 3, 1, 0)), reviews.listBookReviews(BOOK_ID, 1))
+            assertTrue(writes.isEmpty())
+        }
+    }
+
+    @Test fun deleteConsumes200WithUpdatedAggregatesIncludingLastReviewOnArchivedBook() = runBlocking {
+        val remaining = BookReview(GENRE_ID, "Анна С.", BOOK_ID, 4, "Другая рецензия", NOW, NOW)
+        val deletions = ArrayDeque(
+            listOf(
+                BOOK_ID to """{"myReview":null,"averageRating":4.3,"reviewCount":3}""",
+                OTHER_GENRE_ID to """{"myReview":null,"averageRating":null,"reviewCount":0}""",
+            ),
+        )
+        withCatalog({ request ->
+            when (request.method) {
+                HttpMethod.Delete -> {
+                    val (bookId, body) = deletions.removeFirst()
+                    assertEquals("/api/v1/books/$bookId/my-review", request.url.encodedPath)
+                    assertEquals(0, request.body.toByteArray().size)
+                    json(body, HttpStatusCode.OK)
+                }
+                HttpMethod.Get -> {
+                    when (request.url.encodedPath) {
+                        "/api/v1/books/$BOOK_ID/reviews" ->
+                            json("""{"items":[${reviewJson(remaining)}],"total":3,"limit":1,"offset":0}""")
+                        "/api/v1/books/$OTHER_GENRE_ID/reviews" -> apiError(HttpStatusCode.NotFound, "BOOK_NOT_FOUND")
+                        else -> error("Unexpected review path: ${request.url.encodedPath}")
+                    }
+                }
+                else -> error("Unexpected review request: ${request.method}")
+            }
+        }, user = STUDENT) { _, _, _ ->
+            assertEquals(ReviewResult.Success(ReviewWriteResult(null, 4.3, 3)), reviews.deleteMyReview(BOOK_ID))
+            assertEquals(
+                ReviewResult.Success(CatalogPage(listOf(remaining), 3, 1, 0)),
+                reviews.listBookReviews(BOOK_ID, limit = 1),
+            )
+            assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), reviews.listBookReviews(OTHER_GENRE_ID))
+            assertEquals(ReviewResult.Success(ReviewWriteResult(null, null, 0)), reviews.deleteMyReview(OTHER_GENRE_ID))
+            assertTrue(deletions.isEmpty())
+        }
+    }
+
+    @Test fun reviewsMapServerErrorsAndRequireDeleteResponseBody() = runBlocking {
+        val params = SaveMyReviewParams(BOOK_ID, ReviewRating.THREE, "Текст")
+        val failures = listOf(
+            Triple(HttpStatusCode.Conflict, "REVIEW_NOT_ALLOWED", ReviewError.REVIEW_NOT_ALLOWED),
+            Triple(HttpStatusCode.NotFound, "BOOK_NOT_FOUND", ReviewError.BOOK_NOT_FOUND),
+            Triple(HttpStatusCode.BadRequest, "INVALID_DATA", ReviewError.INVALID_DATA),
+            Triple(HttpStatusCode.Forbidden, "FORBIDDEN", ReviewError.FORBIDDEN),
+            Triple(HttpStatusCode.UnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", ReviewError.UNSUPPORTED_MEDIA_TYPE),
+            Triple(HttpStatusCode.InternalServerError, "INTERNAL_ERROR", ReviewError.TEMPORARY_FAILURE),
+        )
+        for ((status, code, error) in failures) {
+            withCatalog({ apiError(status, code) }, user = STUDENT) { _, _, _ ->
+                assertEquals(ReviewResult.Failure(error), reviews.saveMyReview(params))
+            }
+        }
+        withCatalog({ apiError(HttpStatusCode.NotFound, "BOOK_NOT_FOUND") }, user = STUDENT) { _, _, _ ->
+            assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), reviews.deleteMyReview(BOOK_ID))
+        }
+        withCatalog({ respond("", HttpStatusCode.NoContent) }, user = STUDENT) { _, _, _ ->
+            assertEquals(ReviewResult.Failure(ReviewError.UNKNOWN), reviews.deleteMyReview(BOOK_ID))
+        }
+        withCatalog({ apiError(HttpStatusCode.Unauthorized, "INVALID_SESSION") }, user = STUDENT) { _, auth, tokens ->
+            assertEquals(ReviewResult.Failure(ReviewError.INVALID_SESSION), reviews.listBookReviews(BOOK_ID))
+            assertNull(auth.currentSession())
+            assertNull(tokens.value)
+        }
+    }
+
     @Test fun favoritesSendPaginationAndPreserveServerOrder() = runBlocking {
         val newerId = UUID.fromString("20000000-0000-4000-8000-000000000009")
         val newer = summaryJson(accepting = false, reserved = 2, borrowed = 3)
@@ -513,14 +646,17 @@ class DefaultBookRepositoryTest {
             })
             assertTrue(auth.restoreSession() is RestoreSessionResult.Restored)
             val remote = BookRemoteDataSource(client, ORIGIN)
-            val books = DefaultBookRepository(remote, ProtectedRequests(auth))
-            CatalogFixture(remote, FavoritesDependencies(books)).test(CatalogDependencies(books), auth, tokens)
+            val protectedRequests = ProtectedRequests(auth)
+            val books = DefaultBookRepository(remote, protectedRequests)
+            val reviews = ReviewDependencies(DefaultReviewRepository(remote, protectedRequests))
+            CatalogFixture(remote, FavoritesDependencies(books), reviews).test(CatalogDependencies(books), auth, tokens)
         }
     }
 
     private class CatalogFixture(
         private val remote: BookRemoteDataSource,
         val favorites: FavoritesDependencies,
+        val reviews: ReviewDependencies,
     ) {
         fun coverUpload(auth: DefaultAuthRepository, prepare: suspend (SelectedBookCover) -> ByteArray?) =
             UploadBookCover(DefaultBookCoverRepository(remote, ProtectedRequests(auth), prepare))
@@ -537,6 +673,10 @@ class DefaultBookRepositoryTest {
 
     private fun MockRequestHandleScope.apiError(status: HttpStatusCode, code: String, details: String = "{}") =
         json("""{"error":{"code":"$code","message":"Display text","details":$details}}""", status)
+
+    private fun reviewJson(review: BookReview) =
+        """{"id":"${review.id}","author":"${review.author}","bookId":"${review.bookId}","rating":${review.rating},
+           "text":"${review.text}","createdAt":"${review.createdAt}","updatedAt":"${review.updatedAt}"}"""
 
     private fun detailJson(
         summary: String = summaryJson(),
