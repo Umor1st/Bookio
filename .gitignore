@@ -12,6 +12,7 @@ out/
 local.properties
 
 # Android build artifacts
+/app/release/
 /captures/
 /.externalNativeBuild/
 /.cxx/
@@ -21,6 +22,7 @@ local.properties
 *.aab
 
 # Signing keys and sensitive configuration
+/keystore/
 *.jks
 *.keystore
 keystore.properties
