@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -16,6 +17,24 @@ fun apiOrigin(value: String, allowHttp: Boolean): String {
     return "\"${uri.toASCIIString().trimEnd('/')}\""
 }
 
+val ciKeystorePath = providers.environmentVariable("BOOKIO_KEYSTORE_PATH").orNull
+val localSigningFile = rootProject.file("keystore/keystore.properties")
+val localSigning = Properties()
+if (ciKeystorePath == null && localSigningFile.isFile) {
+    localSigningFile.inputStream().use { localSigning.load(it) }
+}
+
+fun releaseSigningValue(environmentName: String, propertyName: String): String {
+    if (ciKeystorePath != null) {
+        return requireNotNull(providers.environmentVariable(environmentName).orNull?.takeIf { it.isNotEmpty() }) {
+            "Set $environmentName to sign the Bookio Release APK"
+        }
+    }
+    return requireNotNull(localSigning.getProperty(propertyName)?.takeIf { it.isNotEmpty() }) {
+        "Set $propertyName in keystore/keystore.properties to sign the Bookio Release APK"
+    }
+}
+
 android {
     namespace = "ru.bookio.bookio"
     compileSdk {
@@ -29,9 +48,20 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (ciKeystorePath != null || localSigningFile.isFile) {
+            create("release") {
+                storeFile = rootProject.file(ciKeystorePath ?: "keystore/bookio-release.jks")
+                storePassword = releaseSigningValue("BOOKIO_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = releaseSigningValue("BOOKIO_KEY_ALIAS", "keyAlias")
+                keyPassword = releaseSigningValue("BOOKIO_KEY_PASSWORD", "keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -40,9 +70,10 @@ android {
             buildConfigField("String", "API_ORIGIN", apiOrigin(origin, allowHttp = true))
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             buildConfigField("String", "API_ORIGIN", apiOrigin("https://bookio.duckdns.org", allowHttp = false))
             optimization {
-                enable = false
+                enable = true
             }
         }
         create("staging") {
