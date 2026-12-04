@@ -15,6 +15,7 @@ import ru.bookio.bookio.data.repository.DefaultAuthRepository
 import ru.bookio.bookio.data.repository.DefaultBookCoverRepository
 import ru.bookio.bookio.data.repository.DefaultBookRepository
 import ru.bookio.bookio.data.repository.DefaultReservationRepository
+import ru.bookio.bookio.data.repository.DefaultReviewRepository
 import ru.bookio.bookio.data.repository.DefaultStudentRepository
 import ru.bookio.bookio.data.repository.ProtectedRequests
 import ru.bookio.bookio.domain.usecase.UploadBookCover
@@ -29,6 +30,7 @@ object AndroidAuthDependencies {
         val reservations: ReservationDependencies,
         val reservationDecisions: ReservationDecisionDependencies,
         val reservationCirculation: ReservationCirculationDependencies,
+        val reviews: ReviewDependencies,
     )
 
     private var instance: Dependencies? = null
@@ -40,6 +42,8 @@ object AndroidAuthDependencies {
     fun getCatalog(context: Context): CatalogDependencies = dependencies(context).catalog
 
     fun getFavorites(context: Context): FavoritesDependencies = dependencies(context).favorites
+
+    fun getReviews(context: Context): ReviewDependencies = dependencies(context).reviews
 
     fun getUploadBookCover(context: Context): UploadBookCover = dependencies(context).uploadBookCover
 
@@ -76,6 +80,7 @@ object AndroidAuthDependencies {
             ReservationDependencies(reservations, reservations),
             ReservationDecisionDependencies(reservations),
             ReservationCirculationDependencies(reservations),
+            ReviewDependencies(DefaultReviewRepository(bookRemote, protectedRequests)),
         ).also { instance = it }
     }
 }
