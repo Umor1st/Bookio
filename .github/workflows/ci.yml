@@ -42,7 +42,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Unit-тесты и сборка Debug и Staging
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleStaging
+        run: ./gradlew --build-cache :app:testDebugUnitTest :app:assembleDebug :app:assembleStaging
 
       - name: Сохранение Debug APK
         uses: actions/upload-artifact@v7
@@ -79,7 +79,7 @@ jobs:
           BOOKIO_KEY_ALIAS: ${{ secrets.BOOKIO_KEY_ALIAS }}
           BOOKIO_KEY_PASSWORD: ${{ secrets.BOOKIO_KEY_PASSWORD }}
         run: |
-          ./gradlew --no-configuration-cache :app:assembleRelease
+          ./gradlew --build-cache --no-configuration-cache :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/bookio-release.apk"
 
       - name: Сохранение подписанного Release APK
