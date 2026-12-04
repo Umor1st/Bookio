@@ -52,6 +52,7 @@ import ru.bookio.bookio.domain.repository.BookChange
 import ru.bookio.bookio.domain.repository.BookError
 import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookResult
+import ru.bookio.bookio.domain.repository.BookSort
 import ru.bookio.bookio.domain.repository.CreateBookParams
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
@@ -364,7 +365,7 @@ class DefaultBookRepositoryTest {
             assertEquals("/api/v1/books", request.url.encodedPath)
             assertEquals(
                 "search=Title&author=Alice&publisher=Press&year=2020" +
-                    "&genreId=$GENRE_ID&genreId=$OTHER_GENRE_ID&archived=true&limit=10&offset=5",
+                    "&genreId=$GENRE_ID&genreId=$OTHER_GENRE_ID&sort=default&archived=true&limit=10&offset=5",
                 request.url.toString().substringAfter('?'),
             )
             json("""{"items":[{${summaryJson(reserved = 2, borrowed = 3)}}],"total":23,"limit":10,"offset":5}""")
@@ -384,6 +385,46 @@ class DefaultBookRepositoryTest {
             assertNull(book.averageRating)
             assertEquals(0, book.reviewCount)
             assertTrue(book.acceptingReservations)
+        }
+    }
+
+    @Test fun ratingModesSendGenresAndKeepServerOrderWhenReloadingFirstPage() = runBlocking {
+        val unratedId = UUID(0, 1)
+        val higherRatedId = UUID(0, 2)
+        val query = BookListQuery(
+            search = "Title",
+            genreIds = setOf(GENRE_ID, OTHER_GENRE_ID),
+            sort = BookSort.RATING_DESC,
+            limit = 3,
+            offset = 3,
+        )
+        val requests = ArrayDeque(listOf("rating_desc" to 3, "rating_asc" to 0))
+        withCatalog({ request ->
+            val (sort, offset) = requests.removeFirst()
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v1/books", request.url.encodedPath)
+            val parameters = request.url.parameters
+            assertEquals(listOf(sort), parameters.getAll("sort"))
+            assertEquals(listOf(GENRE_ID.toString(), OTHER_GENRE_ID.toString()), parameters.getAll("genreId"))
+            assertEquals("Title", parameters["search"])
+            assertEquals("3", parameters["limit"])
+            assertEquals(offset.toString(), parameters["offset"])
+            // Deliberately mixed order so client-side sorting in either direction would change the page.
+            val items = listOf(
+                summaryJson(rating = 4.2, reviewCount = 5),
+                summaryJson(id = unratedId),
+                summaryJson(id = higherRatedId, rating = 4.8, reviewCount = 10),
+            ).joinToString(",") { "{$it}" }
+            json("""{"items":[$items],"total":9,"limit":3,"offset":$offset}""")
+        }) { catalog, _, _ ->
+            for (pageQuery in listOf(query, query.copy(sort = BookSort.RATING_ASC, offset = 0))) {
+                val page = (catalog.listBooks(pageQuery) as BookResult.Success).value
+                assertEquals(CatalogPage(page.items, 9, 3, pageQuery.offset), page)
+                assertEquals(listOf(BOOK_ID, unratedId, higherRatedId), page.items.map { it.id })
+                assertEquals(listOf(4.2, null, 4.8), page.items.map { it.averageRating })
+                assertEquals(listOf(5, 0, 10), page.items.map { it.reviewCount })
+            }
+            assertTrue(requests.isEmpty())
         }
     }
 
@@ -701,8 +742,9 @@ class DefaultBookRepositoryTest {
         reviewCount: Int = 0,
         reserved: Int = 0,
         borrowed: Int = 0,
+        id: UUID = BOOK_ID,
     ) = """
-        "id":"$BOOK_ID","title":"Title","authors":["Alice","Bob"],"genres":["Fiction"],"coverUrl":$coverUrl,
+        "id":"$id","title":"Title","authors":["Alice","Bob"],"genres":["Fiction"],"coverUrl":$coverUrl,
         "averageRating":$rating,"reviewCount":$reviewCount,"totalCopies":10,"reservedCopies":$reserved,
         "borrowedCopies":$borrowed,"availableCopies":${10 - reserved - borrowed},"acceptingReservations":$accepting
     """.trimIndent()
