@@ -68,7 +68,11 @@ internal class FakeReservationRepository(
                             createdAt = time,
                         )
                         entries[reservation.id] = Entry(reservation, student)
-                        ReservationResult.Success(StudentReservation(reservation, isFavorite = book.isFavorite))
+                        ReservationResult.Success(StudentReservation(
+                            reservation,
+                            isFavorite = book.isFavorite,
+                            hasMyReview = book.myReview != null,
+                        ))
                     }
                 }
             }
@@ -172,7 +176,13 @@ internal class FakeReservationRepository(
                 issuedAt = time,
                 dueAt = time + approvedDays.days,
             )
-            val updated = updateStockAndReservation(entry, issued, reservedDelta = -1, borrowedDelta = 1)
+            val updated = updateStockAndReservation(
+                entry,
+                issued,
+                reservedDelta = -1,
+                borrowedDelta = 1,
+                issuedToStudentId = entry.student.id.toString(),
+            )
             ReservationResult.Success(LibrarianReservation(updated.reservation, updated.student))
         }
 
@@ -233,8 +243,9 @@ internal class FakeReservationRepository(
         reservation: Reservation,
         reservedDelta: Int,
         borrowedDelta: Int,
+        issuedToStudentId: String? = null,
     ): Entry =
-        books.updateReservationStock(reservation.bookId, reservedDelta, borrowedDelta) { book ->
+        books.updateReservationStock(reservation.bookId, reservedDelta, borrowedDelta, issuedToStudentId) { book ->
             entry.copy(reservation = reservation.copy(book = book.toBookForReservation())).also {
                 entries[reservation.id] = it
             }
@@ -250,7 +261,11 @@ internal class FakeReservationRepository(
 
     private suspend fun Entry.studentDetails(studentId: String): StudentReservation {
         val book = books.reservationBook(reservation.bookId, studentId)
-        return StudentReservation(reservation.copy(book = book.toBookForReservation()), isFavorite = book.isFavorite)
+        return StudentReservation(
+            reservation.copy(book = book.toBookForReservation()),
+            isFavorite = book.isFavorite,
+            hasMyReview = book.myReview != null,
+        )
     }
 
     private suspend fun <T> operation(

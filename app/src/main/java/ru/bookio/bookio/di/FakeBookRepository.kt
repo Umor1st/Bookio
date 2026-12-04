@@ -1,5 +1,7 @@
 package ru.bookio.bookio.di
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -7,10 +9,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.BookDetail
+import ru.bookio.bookio.domain.model.BookReview
 import ru.bookio.bookio.domain.model.BookStock
 import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.model.CatalogPage
 import ru.bookio.bookio.domain.model.Genre
+import ru.bookio.bookio.domain.model.ReviewWriteResult
 import ru.bookio.bookio.domain.model.User
 import ru.bookio.bookio.domain.model.UserRole
 import ru.bookio.bookio.domain.repository.AuthRepository
@@ -25,6 +29,10 @@ import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.CreateBookParams
 import ru.bookio.bookio.domain.repository.FavoritesRepository
 import ru.bookio.bookio.domain.repository.ReservationResult
+import ru.bookio.bookio.domain.repository.ReviewError
+import ru.bookio.bookio.domain.repository.ReviewRepository
+import ru.bookio.bookio.domain.repository.ReviewResult
+import ru.bookio.bookio.domain.repository.SaveMyReviewParams
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.UpdateBookParams
 
@@ -33,7 +41,7 @@ class FakeBookRepository internal constructor(
     books: List<BookDetail> = defaultFakeBooks(),
     private val now: () -> Instant,
     private val refreshReservations: suspend () -> Unit,
-) : BookRepository, BookCoverRepository, FavoritesRepository {
+) : BookRepository, BookCoverRepository, FavoritesRepository, ReviewRepository {
     constructor(
         authRepository: AuthRepository,
         books: List<BookDetail> = defaultFakeBooks(),
@@ -42,6 +50,8 @@ class FakeBookRepository internal constructor(
 
     private val booksById = books.associateBy { it.summary.id }.toMutableMap()
     private val favoritesByStudent = mutableMapOf<String, MutableSet<UUID>>()
+    private val issuedBooksByStudent = mutableMapOf<String, MutableSet<UUID>>()
+    private val reviewsByBook = mutableMapOf<UUID, MutableMap<String, BookReview>>()
     private val genresByName = mutableMapOf<String, Genre>()
     private val mutex = Mutex()
     private var nextError: BookError? = null
@@ -60,7 +70,7 @@ class FakeBookRepository internal constructor(
     }
 
     internal suspend fun reservationBook(bookId: UUID, studentId: String? = null): BookDetail =
-        mutex.withLock { booksById.getValue(bookId).withFavoriteFor(studentId) }
+        mutex.withLock { booksById.getValue(bookId).withStudentContext(studentId) }
 
     internal suspend fun <T> reserveCopy(
         bookId: UUID,
@@ -68,7 +78,7 @@ class FakeBookRepository internal constructor(
         create: (BookDetail?) -> ReservationResult<T>,
     ): ReservationResult<T> = mutex.withLock {
         val book = booksById[bookId]?.takeIf { it.archivedAt == null }
-        val result = create(book?.withFavoriteFor(studentId))
+        val result = create(book?.withStudentContext(studentId))
         if (result is ReservationResult.Success) {
             val current = checkNotNull(book)
             val summary = current.summary
@@ -86,6 +96,7 @@ class FakeBookRepository internal constructor(
         bookId: UUID,
         reservedDelta: Int,
         borrowedDelta: Int,
+        issuedToStudentId: String? = null,
         updateReservation: (BookDetail) -> T,
     ): T = mutex.withLock {
         val book = booksById.getValue(bookId)
@@ -99,6 +110,9 @@ class FakeBookRepository internal constructor(
         val updated = book.copy(summary = summary.copy(stock = updatedStock))
         val result = updateReservation(updated)
         booksById[bookId] = updated
+        if (issuedToStudentId != null) {
+            issuedBooksByStudent.getOrPut(issuedToStudentId) { mutableSetOf() }.add(bookId)
+        }
         result
     }
 
@@ -156,7 +170,7 @@ class FakeBookRepository internal constructor(
         if (book == null || book.archivedAt != null && user.role != UserRole.LIBRARIAN) {
             return@catalogOperation failure(BookError.BookNotFound)
         }
-        BookResult.Success(book.withFavoriteFor(user.id.takeIf { user.role == UserRole.STUDENT }))
+        BookResult.Success(book.withStudentContext(user.id.takeIf { user.role == UserRole.STUDENT }))
     }
 
     override suspend fun listFavorites(limit: Int, offset: Int): BookResult<CatalogPage<BookSummary>> =
@@ -183,6 +197,56 @@ class FakeBookRepository internal constructor(
             if (bookId !in booksById) return@catalogOperation failure(BookError.BookNotFound)
             favoritesByStudent[student.id]?.remove(bookId)
             BookResult.Success(Unit)
+        }
+
+    override suspend fun listBookReviews(
+        bookId: UUID,
+        limit: Int,
+        offset: Int,
+    ): ReviewResult<CatalogPage<BookReview>> = reviewOperation {
+        if (!validPage(limit, offset)) return@reviewOperation ReviewResult.Failure(ReviewError.INVALID_DATA)
+        val book = booksById[bookId]?.takeIf { it.archivedAt == null }
+            ?: return@reviewOperation ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND)
+        val reviews = reviewsByBook[book.summary.id].orEmpty().values.sortedWith(
+            compareByDescending<BookReview> { it.createdAt }.thenBy { it.id.toString() },
+        )
+        ReviewResult.Success(reviews.page(limit, offset))
+    }
+
+    override suspend fun saveMyReview(params: SaveMyReviewParams): ReviewResult<ReviewWriteResult> =
+        reviewOperation(requiredRole = UserRole.STUDENT) { student ->
+            val text = params.text.trim()
+            if (text.codePointCount(0, text.length) !in 1..1000) {
+                return@reviewOperation ReviewResult.Failure(ReviewError.INVALID_DATA)
+            }
+            val bookId = params.bookId
+            val book = booksById[bookId]?.takeIf { it.archivedAt == null }
+                ?: return@reviewOperation ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND)
+            if (!canReview(bookId, student.id)) {
+                return@reviewOperation ReviewResult.Failure(ReviewError.REVIEW_NOT_ALLOWED)
+            }
+            val reviews = reviewsByBook.getOrPut(bookId) { mutableMapOf() }
+            val existing = reviews[student.id]
+            val rating = params.rating.stars
+            val review = when {
+                existing == null -> {
+                    val time = now()
+                    val lastName = student.lastName
+                    val initial = lastName.substring(0, lastName.offsetByCodePoints(0, 1))
+                    BookReview(UUID.randomUUID(), "${student.firstName} $initial.", bookId, rating, text, time, time)
+                }
+                existing.rating == rating && existing.text == text -> existing
+                else -> existing.copy(rating = rating, text = text, updatedAt = now())
+            }
+            reviews[student.id] = review
+            ReviewResult.Success(updateReviewSummary(book, review))
+        }
+
+    override suspend fun deleteMyReview(bookId: UUID): ReviewResult<ReviewWriteResult> =
+        reviewOperation(requiredRole = UserRole.STUDENT) { student ->
+            val book = booksById[bookId] ?: return@reviewOperation ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND)
+            reviewsByBook[bookId]?.remove(student.id)
+            ReviewResult.Success(updateReviewSummary(book, myReview = null))
         }
 
     override suspend fun listGenres(limit: Int, offset: Int): BookResult<CatalogPage<Genre>> =
@@ -316,8 +380,42 @@ class FakeBookRepository internal constructor(
         }
     }
 
-    private fun BookDetail.withFavoriteFor(studentId: String?): BookDetail =
-        copy(isFavorite = studentId != null && summary.id in favoritesByStudent[studentId].orEmpty())
+    private suspend fun <T> reviewOperation(
+        requiredRole: UserRole? = null,
+        action: (User) -> ReviewResult<T>,
+    ): ReviewResult<T> = mutex.withLock {
+        val user = authRepository.currentSession()?.user
+            ?: return@withLock ReviewResult.Failure(ReviewError.INVALID_SESSION)
+        if (requiredRole != null && user.role != requiredRole) {
+            return@withLock ReviewResult.Failure(ReviewError.FORBIDDEN)
+        }
+        if (user.status != AccountStatus.ACTIVE) {
+            return@withLock ReviewResult.Failure(ReviewError.ACCOUNT_NOT_APPROVED)
+        }
+        action(user)
+    }
+
+    private fun canReview(bookId: UUID, studentId: String?): Boolean =
+        studentId != null && bookId in issuedBooksByStudent[studentId].orEmpty()
+
+    private fun BookDetail.withStudentContext(studentId: String?): BookDetail {
+        val bookId = summary.id
+        return copy(
+            isFavorite = studentId != null && bookId in favoritesByStudent[studentId].orEmpty(),
+            canReview = archivedAt == null && canReview(bookId, studentId),
+            myReview = studentId?.let { reviewsByBook[bookId]?.get(it) },
+        )
+    }
+
+    private fun updateReviewSummary(book: BookDetail, myReview: BookReview?): ReviewWriteResult {
+        val reviews = reviewsByBook[book.summary.id].orEmpty().values
+        val count = reviews.size
+        val average = if (count == 0) null else BigDecimal.valueOf(reviews.sumOf { it.rating.toLong() })
+            .divide(BigDecimal.valueOf(count.toLong()), 1, RoundingMode.HALF_UP)
+            .toDouble()
+        booksById[book.summary.id] = book.copy(summary = book.summary.copy(averageRating = average, reviewCount = count))
+        return ReviewWriteResult(myReview, average, count)
+    }
 
     private fun save(book: BookDetail): BookResult.Success<BookDetail> {
         booksById[book.summary.id] = book

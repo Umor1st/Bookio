@@ -39,16 +39,6 @@ data class BookDetail(
     val myReview: BookReview? = null,
 )
 
-data class BookReview(
-    val id: UUID,
-    val author: String,
-    val bookId: UUID,
-    val rating: Int,
-    val text: String,
-    val createdAt: Instant,
-    val updatedAt: Instant,
-)
-
 data class CatalogPage<T>(
     val items: List<T>,
     val total: Int,
