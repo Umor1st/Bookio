@@ -1,6 +1,5 @@
 package ru.bookio.bookio.data.remote
 
-import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
@@ -26,10 +25,8 @@ internal class StudentResponse(
 ) {
     fun toDomain(): Student {
         require(role == "STUDENT")
-        val studentId = UUID.fromString(id)
-        require(studentId.toString().equals(id, ignoreCase = true))
         return Student(
-            studentId, login, lastName, firstName, middleName, grade, classLetter,
+            parseApiUuid(id), login, lastName, firstName, middleName, grade, classLetter,
             AccountStatus.valueOf(status), hasOverdue,
         )
     }

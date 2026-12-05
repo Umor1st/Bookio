@@ -56,10 +56,13 @@ object AndroidAuthDependencies {
         dependencies(context).reservationCirculation
 
     @Synchronized
-    private fun dependencies(context: Context): Dependencies = instance ?: run {
+    private fun dependencies(context: Context): Dependencies =
+        instance ?: createDependencies(context.applicationContext).also { instance = it }
+
+    private fun createDependencies(context: Context): Dependencies {
         val origin = BuildConfig.API_ORIGIN
         val tokens = EncryptedTokenStore(
-            File(context.applicationContext.noBackupFilesDir, "bookio-auth-session"),
+            File(context.noBackupFilesDir, "bookio-auth-session"),
             AndroidSessionKey(),
             origin,
         )
@@ -71,16 +74,16 @@ object AndroidAuthDependencies {
         val books = DefaultBookRepository(bookRemote, protectedRequests)
         val covers = DefaultBookCoverRepository(bookRemote, protectedRequests, AndroidBookCoverPreparer::prepare)
         val reservations = DefaultReservationRepository(ReservationRemoteDataSource(client, origin), protectedRequests)
-        Dependencies(
-            AuthDependencies(auth, students),
-            StudentDirectoryDependencies(students),
-            CatalogDependencies(books),
-            FavoritesDependencies(books),
-            UploadBookCover(covers),
-            ReservationDependencies(reservations, reservations),
-            ReservationDecisionDependencies(reservations),
-            ReservationCirculationDependencies(reservations),
-            ReviewDependencies(DefaultReviewRepository(bookRemote, protectedRequests)),
-        ).also { instance = it }
+        return Dependencies(
+            auth = AuthDependencies(auth, students),
+            studentDirectory = StudentDirectoryDependencies(students),
+            catalog = CatalogDependencies(books),
+            favorites = FavoritesDependencies(books),
+            uploadBookCover = UploadBookCover(covers),
+            reservations = ReservationDependencies(creator = reservations, reader = reservations),
+            reservationDecisions = ReservationDecisionDependencies(reservations),
+            reservationCirculation = ReservationCirculationDependencies(reservations),
+            reviews = ReviewDependencies(DefaultReviewRepository(bookRemote, protectedRequests)),
+        )
     }
 }

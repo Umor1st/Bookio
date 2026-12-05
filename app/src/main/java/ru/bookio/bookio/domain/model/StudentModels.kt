@@ -34,7 +34,7 @@ data class StudentProfilePatch(
 sealed interface MiddleNamePatch {
     data object Unchanged : MiddleNamePatch
 
-    /** A null or blank value clears the middle name. */
+    /** Значение null, пустая строка или строка из одних пробельных символов очищает отчество. */
     data class Set(val value: String?) : MiddleNamePatch
 }
 

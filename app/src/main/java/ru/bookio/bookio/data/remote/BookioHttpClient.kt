@@ -24,7 +24,7 @@ internal fun createBookioHttpClient(): HttpClient = HttpClient(OkHttp) {
                     return@addInterceptor chain.proceed(request)
                 }
 
-                // OkHttp can replay a mutation after HTTP 503 with Retry-After: 0.
+                // Одноразовое тело не даёт OkHttp повторить POST или PATCH при 503 с Retry-After: 0.
                 val oneShotBody = object : RequestBody() {
                     override fun contentType() = body.contentType()
                     override fun contentLength() = body.contentLength()

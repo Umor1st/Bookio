@@ -21,6 +21,7 @@ import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.LogoutResult
 import ru.bookio.bookio.domain.repository.RegisterStudentParams
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
+import kotlin.time.Duration.Companion.milliseconds
 
 internal class DefaultAuthRepository(
     private val remote: AuthRemoteDataSource,
@@ -28,7 +29,7 @@ internal class DefaultAuthRepository(
     private val clock: Clock = Clock.System,
 ) : AuthRepository {
     private val mutex = Mutex()
-    // Restore tracks changes to the stored token. Sign-in only needs to respect logout.
+    // Восстановление учитывает любую замену сессии. Результат входа теряет силу при выходе.
     private var sessionRevision = 0L
     private var logoutRevision = 0L
     private val mutableSession = MutableStateFlow<AuthSession?>(null)
@@ -79,7 +80,7 @@ internal class DefaultAuthRepository(
             val (saved, revision) = mutex.withLock {
                 val token = tokens.read()
                 if (expectedToken != null && token?.accessToken != expectedToken) {
-                    return currentSession()?.let { RestoreSessionResult.Restored(it) } ?: RestoreSessionResult.NoSession
+                    return currentRestoreResult()
                 }
                 if (token == null) {
                     sessionRevision++
@@ -97,24 +98,30 @@ internal class DefaultAuthRepository(
             }
 
             return mutex.withLock {
+                // Запоздалый ответ /auth/me относится к прежней сессии.
                 if (revision != sessionRevision) {
-                    return@withLock currentSession()?.let { RestoreSessionResult.Restored(it) }
-                        ?: RestoreSessionResult.NoSession
+                    return@withLock currentRestoreResult()
                 }
-                val failure = response.exceptionOrNull()
-                if (failure is RemoteApiFailure && failure.isInvalidSession) {
-                    return@withLock forgetSession()
-                }
-                val user = response.getOrNull() ?: return@withLock RestoreSessionResult.RetryableFailure
-                if (saved.expiresAt <= clock.now()) return@withLock forgetSession()
-                val restored = AuthSession(saved.accessToken, saved.expiresAt, user)
-                mutableSession.value = restored
-                RestoreSessionResult.Restored(restored)
+                response.fold(
+                    onSuccess = { user ->
+                        if (saved.expiresAt <= clock.now()) return@withLock forgetSession()
+                        val restored = AuthSession(saved.accessToken, saved.expiresAt, user)
+                        mutableSession.value = restored
+                        RestoreSessionResult.Restored(restored)
+                    },
+                    onFailure = { failure ->
+                        if (failure is RemoteApiFailure && failure.isInvalidSession) forgetSession()
+                        else RestoreSessionResult.RetryableFailure
+                    },
+                )
             }
         } catch (_: IOException) {
             return RestoreSessionResult.RetryableFailure
         }
     }
+
+    private fun currentRestoreResult(): RestoreSessionResult =
+        currentSession()?.let { RestoreSessionResult.Restored(it) } ?: RestoreSessionResult.NoSession
 
     private suspend fun forgetSession(): RestoreSessionResult = withContext(NonCancellable) {
         sessionRevision++
@@ -143,11 +150,11 @@ internal class DefaultAuthRepository(
             return LogoutResult.LOCAL_STORAGE_FAILURE
         }
         if (token != null) {
-            withTimeoutOrNull(3_000) {
+            withTimeoutOrNull(3000.milliseconds) {
                 try {
                     remote.logout(token)
                 } catch (_: RemoteApiFailure) {
-                    // The local session has already been removed.
+                    // Сбой отзыва токена на сервере не отменяет локальный выход.
                 }
             }
         }

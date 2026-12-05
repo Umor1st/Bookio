@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.os.Build
+import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -34,7 +35,7 @@ internal object AndroidBookCoverPreparer {
             ensureActive()
             val longSide = maxOf(width, height)
             val options = BitmapFactory.Options().apply {
-                // Decode with the largest power-of-two sample that preserves the target resolution.
+                // Уменьшаем изображение уже при декодировании, сохраняя разрешение для итоговой обложки.
                 inSampleSize = 1
                 while (longSide / inSampleSize / 2 >= MAX_SIDE) inSampleSize *= 2
                 inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -48,14 +49,14 @@ internal object AndroidBookCoverPreparer {
                 while (targetSide > 0) {
                     ensureActive()
                     val scale = targetSide.toDouble() / longSide
-                    val scaled = Bitmap.createScaledBitmap(
-                        bitmap, (width * scale).roundToInt().coerceAtLeast(1),
-                        (height * scale).roundToInt().coerceAtLeast(1), true,
+                    val scaled = bitmap.scale(
+                        width = (width * scale).roundToInt().coerceAtLeast(1),
+                        height = (height * scale).roundToInt().coerceAtLeast(1),
                     )
                     if (scaled !== bitmap) bitmap.recycle()
                     bitmap = scaled
 
-                    // Keep the unrotated bitmap for any further downscaling.
+                    // Для дальнейшего уменьшения сохраняем изображение до поворота по EXIF.
                     val oriented = if (transform.isIdentity) bitmap else Bitmap.createBitmap(
                         bitmap, 0, 0, bitmap.width, bitmap.height, transform, true,
                     )
@@ -102,10 +103,10 @@ internal object AndroidBookCoverPreparer {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun webpFormat() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         Bitmap.CompressFormat.WEBP_LOSSY
     } else {
+        // На API 26–29 доступен только этот вариант кодирования WebP.
         Bitmap.CompressFormat.WEBP
     }
 }

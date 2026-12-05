@@ -6,6 +6,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.ContentConvertException
 import java.io.IOException
+import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
@@ -51,4 +52,10 @@ internal class RemoteApiFailure(
 
     val isTemporary: Boolean
         get() = networkFailure || httpStatus in 500..599 || (httpStatus in 400..499 && apiCode == "RATE_LIMITED")
+}
+
+internal fun parseApiUuid(value: String): UUID {
+    val id = UUID.fromString(value)
+    require(id.toString().equals(value, ignoreCase = true))
+    return id
 }

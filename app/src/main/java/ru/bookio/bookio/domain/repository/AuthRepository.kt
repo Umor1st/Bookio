@@ -38,9 +38,9 @@ interface AuthRepository {
     suspend fun login(params: LoginParams): AuthResult
     fun currentSession(): AuthSession?
 
-    /** Await this before using a null [session] value to route to sign-in. */
+    /** Дождитесь восстановления, прежде чем открывать вход по значению null в [session]. */
     suspend fun restoreSession(): RestoreSessionResult
 
-    /** Success confirms local removal. Server revocation is best effort. */
+    /** Успех подтверждает локальный выход, даже если серверу не удалось отозвать токен. */
     suspend fun logout(): LogoutResult
 }

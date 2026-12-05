@@ -409,7 +409,7 @@ class DefaultBookRepositoryTest {
             assertEquals("Title", parameters["search"])
             assertEquals("3", parameters["limit"])
             assertEquals(offset.toString(), parameters["offset"])
-            // Deliberately mixed order so client-side sorting in either direction would change the page.
+            // Данные перемешаны, чтобы тест заметил повторную сортировку по рейтингу.
             val items = listOf(
                 summaryJson(rating = 4.2, reviewCount = 5),
                 summaryJson(id = unratedId),
@@ -630,7 +630,7 @@ class DefaultBookRepositoryTest {
                 apiError(HttpStatusCode.Unauthorized, "INVALID_SESSION")
             }
         }) { catalog, auth, tokens ->
-            val result = async { catalog.getBook(BOOK_ID) }
+            val result = this@runBlocking.async { catalog.getBook(BOOK_ID) }
             requested.await()
             try {
                 assertTrue(auth.login(LoginParams("student", "password")) is AuthResult.Success)

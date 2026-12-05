@@ -57,7 +57,7 @@ internal class DefaultReservationRepository(
     }
 
     private fun RemoteApiFailure.toReservationError(mutating: Boolean): ReservationError = when {
-        // A mutation may have succeeded even when its response could not be decoded.
+        // Сервер мог изменить заявку. Перед повтором экрану нужно перечитать её состояние.
         isTemporary || (mutating && httpStatus in 200..399) -> ReservationError.TEMPORARY_FAILURE
         isInvalidSession -> ReservationError.INVALID_SESSION
         isAccountNotApproved -> ReservationError.ACCOUNT_NOT_APPROVED

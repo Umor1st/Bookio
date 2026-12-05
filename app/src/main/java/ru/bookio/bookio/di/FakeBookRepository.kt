@@ -62,7 +62,7 @@ class FakeBookRepository internal constructor(
     init {
         books.flatMap { it.summary.genres }.forEach(::resolveGenre)
         for ((bookId, reviews) in initialReviews.groupBy { it.bookId }) {
-            // Fixture authors are separate from sign-in accounts.
+            // У авторов предзаполненных рецензий нет учётных записей для входа.
             reviewsByBook[bookId] = reviews.associateBy { it.id.toString() }.toMutableMap()
             updateReviewSummary(booksById.getValue(bookId), myReview = null)
         }
@@ -155,8 +155,8 @@ class FakeBookRepository internal constructor(
             val publisher = query.publisher?.trim()
             val order = when (query.sort) {
                 BookSort.DEFAULT -> bookOrder
-                BookSort.RATING_DESC -> ratingOrder(reverseOrder<Double>())
-                BookSort.RATING_ASC -> ratingOrder(naturalOrder<Double>())
+                BookSort.RATING_DESC -> ratingOrder(reverseOrder())
+                BookSort.RATING_ASC -> ratingOrder(naturalOrder())
             }
             val matches = booksById.values.asSequence()
                 .filter { (it.archivedAt != null) == query.archived }
@@ -374,7 +374,7 @@ class FakeBookRepository internal constructor(
         requiredRole: UserRole? = null,
         action: (User) -> BookResult<T>,
     ): BookResult<T> {
-        // Reservation changes acquire the reservation lock before the book lock.
+        // При изменении заявок их блокировка берётся раньше блокировки книг. Сохраняем этот порядок.
         refreshReservations()
         return mutex.withLock {
             nextError?.let {
