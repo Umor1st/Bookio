@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import ru.bookio.bookio.data.remote.BookRemoteDataSource
 import ru.bookio.bookio.data.remote.RemoteApiFailure
-import ru.bookio.bookio.data.remote.parseCatalogId
+import ru.bookio.bookio.data.remote.parseApiUuid
 import ru.bookio.bookio.domain.repository.BookError
 import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookRepository
@@ -68,7 +68,7 @@ internal class DefaultBookRepository(
         val archived = (payload["archived"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
             ?: return BookError.Unknown
         return try {
-            BookError.IsbnAlreadyExists(parseCatalogId(bookId), archived)
+            BookError.IsbnAlreadyExists(parseApiUuid(bookId), archived)
         } catch (_: IllegalArgumentException) {
             BookError.Unknown
         }

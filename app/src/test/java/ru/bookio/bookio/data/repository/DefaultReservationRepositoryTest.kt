@@ -446,8 +446,8 @@ class DefaultReservationRepositoryTest {
                 it.soTimeout = 5_000
                 val input = it.getInputStream().bufferedReader(Charsets.US_ASCII)
                 requests += checkNotNull(input.readLine())
-                while (input.readLine()?.isNotEmpty() == true) {
-                    // Consume the headers before replying.
+                while (true) {
+                    if (input.readLine().isNullOrEmpty()) break
                 }
                 val response = "HTTP/1.1 503 Service Unavailable\r\n" +
                     "Retry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"

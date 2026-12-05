@@ -64,9 +64,9 @@ internal class ReservationResponse(
 
     private fun toReservation(): Reservation {
         val nestedBook = book.toDomain()
-        require(parseCatalogId(bookId) == nestedBook.id)
+        require(parseApiUuid(bookId) == nestedBook.id)
         return Reservation(
-            id = parseCatalogId(id),
+            id = parseApiUuid(id),
             book = nestedBook,
             status = ReservationStatus.valueOf(status),
             requestedDurationDays = parseDuration(requestedDurationDays),
@@ -91,7 +91,7 @@ internal class ReservationBookResponse(
     val coverUrl: String?,
     val archived: Boolean,
 ) {
-    fun toDomain() = BookForReservation(parseCatalogId(id), title, authors, coverUrl, archived)
+    fun toDomain() = BookForReservation(parseApiUuid(id), title, authors, coverUrl, archived)
 }
 
 @Serializable
@@ -103,7 +103,7 @@ internal class ReservationStudentResponse(
     val grade: Int,
     val classLetter: String,
 ) {
-    fun toDomain() = StudentBrief(parseCatalogId(id), lastName, firstName, middleName, grade, classLetter)
+    fun toDomain() = StudentBrief(parseApiUuid(id), lastName, firstName, middleName, grade, classLetter)
 }
 
 private fun parseDuration(days: Int) = requireNotNull(LoanDuration.entries.firstOrNull { it.days == days })

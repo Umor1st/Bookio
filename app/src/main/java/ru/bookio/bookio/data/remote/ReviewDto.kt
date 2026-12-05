@@ -19,7 +19,7 @@ internal class BookReviewResponse(
     val updatedAt: String,
 ) {
     fun toDomain() = BookReview(
-        parseCatalogId(id), author, parseCatalogId(bookId), rating, text,
+        parseApiUuid(id), author, parseApiUuid(bookId), rating, text,
         Instant.parse(createdAt), Instant.parse(updatedAt),
     )
 }

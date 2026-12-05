@@ -42,7 +42,7 @@ sealed interface BookChange<out T> {
     data class Set<T>(val value: T) : BookChange<T>
 }
 
-/** Set(null) clears a nullable field. Setting authors or genres replaces the entire list. */
+/** Set(null) очищает поле. При изменении авторов или жанров список заменяется целиком. */
 data class UpdateBookParams(
     val title: BookChange<String> = BookChange.Unchanged,
     val authors: BookChange<List<String>> = BookChange.Unchanged,

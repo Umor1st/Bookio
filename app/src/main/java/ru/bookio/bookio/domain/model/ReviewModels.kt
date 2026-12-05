@@ -21,7 +21,7 @@ enum class ReviewRating(val stars: Int) {
     FIVE(5),
 }
 
-/** Snapshot after saving or deleting a review. Deletion returns a null myReview. */
+/** После удаления рецензии [myReview] равен null, а рейтинг и число рецензий уже обновлены. */
 data class ReviewWriteResult(
     val myReview: BookReview?,
     val averageRating: Double?,

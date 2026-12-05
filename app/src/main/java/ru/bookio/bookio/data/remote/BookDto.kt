@@ -1,6 +1,5 @@
 package ru.bookio.bookio.data.remote
 
-import java.util.UUID
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -28,7 +27,7 @@ internal class CatalogPageResponse<T>(val items: List<T>, val total: Long, val l
 
 @Serializable
 internal class GenreResponse(val id: String, val name: String) {
-    fun toDomain() = Genre(parseCatalogId(id), name)
+    fun toDomain() = Genre(parseApiUuid(id), name)
 }
 
 @Serializable
@@ -47,9 +46,15 @@ internal class BookSummaryResponse(
     val acceptingReservations: Boolean,
 ) {
     fun toDomain() = BookSummary(
-        parseCatalogId(id), title, authors, genres, coverUrl,
-        BookStock(totalCopies, reservedCopies, borrowedCopies, availableCopies),
-        acceptingReservations, averageRating, reviewCount,
+        id = parseApiUuid(id),
+        title = title,
+        authors = authors,
+        genres = genres,
+        coverUrl = coverUrl,
+        stock = BookStock(totalCopies, reservedCopies, borrowedCopies, availableCopies),
+        acceptingReservations = acceptingReservations,
+        averageRating = averageRating,
+        reviewCount = reviewCount,
     )
 }
 
@@ -81,9 +86,15 @@ internal class BookDetailResponse(
 ) {
     fun toDomain() = BookDetail(
         summary = BookSummary(
-            parseCatalogId(id), title, authors, genres, coverUrl,
-            BookStock(totalCopies, reservedCopies, borrowedCopies, availableCopies),
-            acceptingReservations, averageRating, reviewCount,
+            id = parseApiUuid(id),
+            title = title,
+            authors = authors,
+            genres = genres,
+            coverUrl = coverUrl,
+            stock = BookStock(totalCopies, reservedCopies, borrowedCopies, availableCopies),
+            acceptingReservations = acceptingReservations,
+            averageRating = averageRating,
+            reviewCount = reviewCount,
         ),
         publisher = publisher,
         publicationYear = publicationYear,
@@ -138,9 +149,3 @@ private fun <T> JsonObjectBuilder.putChange(name: String, change: BookChange<T>,
 private fun jsonNames(names: List<String>) = JsonArray(names.map(::JsonPrimitive))
 
 private fun nullableText(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
-
-internal fun parseCatalogId(value: String): UUID {
-    val id = UUID.fromString(value)
-    require(id.toString().equals(value, ignoreCase = true))
-    return id
-}
