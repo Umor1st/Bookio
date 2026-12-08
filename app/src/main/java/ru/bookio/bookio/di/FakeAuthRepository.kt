@@ -3,6 +3,8 @@ package ru.bookio.bookio.di
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.days
 import ru.bookio.bookio.domain.model.AccountStatus
@@ -12,6 +14,7 @@ import ru.bookio.bookio.domain.model.UserRole
 import ru.bookio.bookio.domain.repository.AuthError
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.AuthResult
+import ru.bookio.bookio.domain.repository.DeleteOwnAccountResult
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.LogoutResult
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
@@ -21,13 +24,17 @@ class FakeAuthRepository(
     users: List<User> = defaultFakeUsers(),
     private val issuedAt: Instant = Instant.parse("2026-01-01T00:00:00Z"),
     var nextError: AuthError? = null,
+    private val accountDeletionBlockedUserIds: Set<String> = emptySet(),
 ) : AuthRepository {
+    private val mutex = Mutex()
     private val users = users.toMutableList()
+    private val assignedUserIds = users.mapTo(mutableSetOf()) { it.id }
     private val mutableSession = MutableStateFlow<AuthSession?>(null)
     private var nextId = 1L
+    private var nextAccountDeletionOutcomeUnknown = false
     override val session: StateFlow<AuthSession?> = mutableSession.asStateFlow()
 
-    override suspend fun registerStudent(params: RegisterStudentParams): AuthResult {
+    override suspend fun registerStudent(params: RegisterStudentParams): AuthResult = mutex.withLock {
         nextError?.let { nextError = null; return AuthResult.Failure(it) }
         if (!validLogin(params.login) || params.password.length < 8 ||
             params.lastName.isBlank() || params.lastName.trim().length > 100 ||
@@ -43,24 +50,43 @@ class FakeAuthRepository(
         val user = User(id, params.login.lowercase(), params.lastName.trim(), params.firstName.trim(),
             params.middleName?.trim(), params.grade, params.classLetter.trim(), UserRole.STUDENT, AccountStatus.PENDING)
         if (existing >= 0) users[existing] = user else users.add(user)
-        return createSession(user)
+        createSession(user)
     }
 
-    override suspend fun login(params: LoginParams): AuthResult {
+    override suspend fun login(params: LoginParams): AuthResult = mutex.withLock {
         nextError?.let { nextError = null; return AuthResult.Failure(it) }
         if (!validLogin(params.login)) return AuthResult.Failure(AuthError.INVALID_DATA)
         val user = users.firstOrNull { it.login.equals(params.login, ignoreCase = true) }
         if (user == null || params.password != FAKE_PASSWORD) return AuthResult.Failure(AuthError.INVALID_CREDENTIALS)
-        return createSession(user)
+        createSession(user)
     }
 
     override fun currentSession(): AuthSession? = mutableSession.value
     override suspend fun restoreSession(): RestoreSessionResult =
         currentSession()?.let { RestoreSessionResult.Restored(it) } ?: RestoreSessionResult.NoSession
 
-    override suspend fun logout(): LogoutResult {
+    override suspend fun logout(): LogoutResult = mutex.withLock {
         mutableSession.value = null
-        return LogoutResult.SUCCESS
+        LogoutResult.SUCCESS
+    }
+
+    suspend fun makeNextAccountDeletionOutcomeUnknown() {
+        mutex.withLock { nextAccountDeletionOutcomeUnknown = true }
+    }
+
+    override suspend fun deleteOwnAccount(password: String): DeleteOwnAccountResult = mutex.withLock {
+        val user = currentSession()?.user ?: return@withLock DeleteOwnAccountResult.INVALID_SESSION
+        if (user.role != UserRole.STUDENT) return@withLock DeleteOwnAccountResult.FORBIDDEN
+        if (password != FAKE_PASSWORD) return@withLock DeleteOwnAccountResult.INVALID_PASSWORD
+        if (user.id in accountDeletionBlockedUserIds) return@withLock DeleteOwnAccountResult.ACTIVE_RESERVATIONS
+        if (nextAccountDeletionOutcomeUnknown) {
+            nextAccountDeletionOutcomeUnknown = false
+            return@withLock DeleteOwnAccountResult.UNKNOWN_OUTCOME
+        }
+
+        users.removeAll { it.id == user.id }
+        mutableSession.value = null
+        DeleteOwnAccountResult.SUCCESS
     }
 
     private fun createSession(user: User): AuthResult {
@@ -72,7 +98,7 @@ class FakeAuthRepository(
     private fun newId(): String {
         while (true) {
             val id = "00000000-0000-4000-8000-" + (nextId++).toString().padStart(12, '0')
-            if (users.none { it.id == id }) return id
+            if (assignedUserIds.add(id)) return id
         }
     }
 

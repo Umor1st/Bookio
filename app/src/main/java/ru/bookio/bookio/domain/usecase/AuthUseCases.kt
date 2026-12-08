@@ -1,6 +1,7 @@
 package ru.bookio.bookio.domain.usecase
 
 import ru.bookio.bookio.domain.repository.AuthRepository
+import ru.bookio.bookio.domain.repository.DeleteOwnAccountResult
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.RegisterStudentParams
 
@@ -14,6 +15,11 @@ class Login(private val repository: AuthRepository) {
 
 class Logout(private val repository: AuthRepository) {
     suspend operator fun invoke() = repository.logout()
+}
+
+class DeleteOwnAccount(private val repository: AuthRepository) {
+    suspend operator fun invoke(password: String): DeleteOwnAccountResult =
+        repository.deleteOwnAccount(password)
 }
 
 class RestoreSession(private val repository: AuthRepository) {
