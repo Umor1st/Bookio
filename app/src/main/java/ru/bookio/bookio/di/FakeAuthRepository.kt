@@ -77,6 +77,7 @@ class FakeAuthRepository(
     override suspend fun deleteOwnAccount(password: String): DeleteOwnAccountResult = mutex.withLock {
         val user = currentSession()?.user ?: return@withLock DeleteOwnAccountResult.INVALID_SESSION
         if (user.role != UserRole.STUDENT) return@withLock DeleteOwnAccountResult.FORBIDDEN
+        if (!accountDeletionPasswordPattern.matches(password)) return@withLock DeleteOwnAccountResult.INVALID_DATA
         if (password != FAKE_PASSWORD) return@withLock DeleteOwnAccountResult.INVALID_PASSWORD
         if (user.id in accountDeletionBlockedUserIds) return@withLock DeleteOwnAccountResult.ACTIVE_RESERVATIONS
         if (nextAccountDeletionOutcomeUnknown) {
@@ -108,6 +109,7 @@ class FakeAuthRepository(
 
     companion object {
         const val FAKE_PASSWORD = "fake-password"
+        private val accountDeletionPasswordPattern = Regex("[!-~]{8,64}")
     }
 }
 

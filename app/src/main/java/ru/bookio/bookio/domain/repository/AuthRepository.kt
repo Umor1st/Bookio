@@ -30,6 +30,7 @@ enum class LogoutResult { SUCCESS, LOCAL_STORAGE_FAILURE }
 
 enum class DeleteOwnAccountResult {
     SUCCESS,
+    INVALID_DATA,
     INVALID_PASSWORD,
     INVALID_SESSION,
     FORBIDDEN,

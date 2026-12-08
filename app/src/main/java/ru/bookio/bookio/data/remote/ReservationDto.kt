@@ -2,14 +2,20 @@ package ru.bookio.bookio.data.remote
 
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonContentPolymorphicSerializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import ru.bookio.bookio.domain.model.BookForReservation
 import ru.bookio.bookio.domain.model.CloseReason
+import ru.bookio.bookio.domain.model.DeletedStudentBrief
 import ru.bookio.bookio.domain.model.LibrarianReservation
 import ru.bookio.bookio.domain.model.LoanDuration
 import ru.bookio.bookio.domain.model.Reservation
 import ru.bookio.bookio.domain.model.ReservationDetails
 import ru.bookio.bookio.domain.model.ReservationPage
 import ru.bookio.bookio.domain.model.ReservationStatus
+import ru.bookio.bookio.domain.model.ReservationStudent
 import ru.bookio.bookio.domain.model.StudentBrief
 import ru.bookio.bookio.domain.model.StudentReservation
 
@@ -58,11 +64,14 @@ internal class ReservationResponse(
         return StudentReservation(toReservation(), requireNotNull(isFavorite), requireNotNull(hasMyReview))
     }
 
-    fun toLibrarian() = LibrarianReservation(toReservation(), requireNotNull(student).toDomain())
+    fun toLibrarian(): LibrarianReservation {
+        val studentBrief = requireNotNull(student).toDomain()
+        return LibrarianReservation(toReservation(studentBrief is DeletedStudentBrief), studentBrief)
+    }
 
     fun toDetails(): ReservationDetails = if (student == null) toStudent() else toLibrarian()
 
-    private fun toReservation(): Reservation {
+    private fun toReservation(isStudentDeleted: Boolean = false): Reservation {
         val nestedBook = book.toDomain()
         require(parseApiUuid(bookId) == nestedBook.id)
         return Reservation(
@@ -78,7 +87,7 @@ internal class ReservationResponse(
             dueAt = dueAt?.let(Instant::parse),
             closedAt = closedAt?.let(Instant::parse),
             closeReason = closeReason?.let(CloseReason::valueOf),
-            rejectionReason = rejectionReason,
+            rejectionReason = rejectionReason.takeUnless { isStudentDeleted },
         )
     }
 }
@@ -94,16 +103,32 @@ internal class ReservationBookResponse(
     fun toDomain() = BookForReservation(parseApiUuid(id), title, authors, coverUrl, archived)
 }
 
-@Serializable
-internal class ReservationStudentResponse(
-    val id: String,
-    val lastName: String,
-    val firstName: String,
-    val middleName: String?,
-    val grade: Int,
-    val classLetter: String,
-) {
-    fun toDomain() = StudentBrief(parseApiUuid(id), lastName, firstName, middleName, grade, classLetter)
+@Serializable(with = ReservationStudentResponse.Serializer::class)
+internal sealed interface ReservationStudentResponse {
+    fun toDomain(): ReservationStudent
+
+    @Serializable
+    class Existing(
+        val id: String,
+        val lastName: String,
+        val firstName: String,
+        val middleName: String?,
+        val grade: Int,
+        val classLetter: String,
+    ) : ReservationStudentResponse {
+        override fun toDomain() =
+            StudentBrief(parseApiUuid(id), lastName, firstName, middleName, grade, classLetter)
+    }
+
+    @Serializable
+    class Deleted(val id: String) : ReservationStudentResponse {
+        override fun toDomain() = DeletedStudentBrief(parseApiUuid(id))
+    }
+
+    object Serializer : JsonContentPolymorphicSerializer<ReservationStudentResponse>(ReservationStudentResponse::class) {
+        override fun selectDeserializer(element: JsonElement) =
+            if (element.jsonObject["deleted"] == JsonPrimitive(true)) Deleted.serializer() else Existing.serializer()
+    }
 }
 
 private fun parseDuration(days: Int) = requireNotNull(LoanDuration.entries.firstOrNull { it.days == days })

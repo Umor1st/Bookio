@@ -40,6 +40,7 @@ import ru.bookio.bookio.di.ReservationDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.BookForReservation
 import ru.bookio.bookio.domain.model.CloseReason
+import ru.bookio.bookio.domain.model.DeletedStudentBrief
 import ru.bookio.bookio.domain.model.LibrarianReservation
 import ru.bookio.bookio.domain.model.LoanDuration
 import ru.bookio.bookio.domain.model.Reservation
@@ -125,6 +126,25 @@ class DefaultReservationRepositoryTest {
             assertEquals(listOf(expected), page.items)
             assertEquals(41, page.total)
             assertTrue(reservations.listReservations() is ReservationResult.Success)
+            assertEquals(ReservationResult.Success(expected), reservations.getReservation(ID))
+        }
+    }
+
+    @Test fun librarianHistoryAndDetailsAnonymizeDeletedStudents() = runBlocking {
+        val deletedStudentFields = """"id":"$STUDENT_ID","deleted":true"""
+        val history = """{ ${reservationFields(REJECTED)}, "student":{$deletedStudentFields} }"""
+        val details = """{ ${reservationFields(REJECTED.copy(rejectionReason = "Личные данные"))},
+            "student":{$deletedStudentFields,"firstName":"Иван","lastName":"Иванов"} }"""
+        withReservations({ request ->
+            when (request.url.encodedPath) {
+                PATH -> json(page(history))
+                "$PATH/$ID" -> json(details)
+                else -> error("Unexpected request")
+            }
+        }, user = LIBRARIAN) { reservations, _, _ ->
+            val expected = LibrarianReservation(REJECTED.copy(rejectionReason = null), DeletedStudentBrief(STUDENT_ID))
+            val result = reservations.listReservations(LibrarianReservationsQuery(ReservationStatus.REJECTED))
+            assertEquals(listOf(expected), (result as ReservationResult.Success).value.items)
             assertEquals(ReservationResult.Success(expected), reservations.getReservation(ID))
         }
     }

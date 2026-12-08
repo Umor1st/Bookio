@@ -93,13 +93,19 @@ class FakeAuthRepositoryTest {
         assertEquals(session, success(login("librarian")))
     }
 
-    @Test fun wrongPasswordAndActiveReservationsKeepSession() = runBlocking {
+    @Test fun invalidFormatWrongPasswordAndActiveReservationsKeepSession() = runBlocking {
         val student = defaultFakeUsers().single { it.login == "student" }
         val auth = AuthDependencies(FakeAuthRepository(accountDeletionBlockedUserIds = setOf(student.id)))
         val password = FakeAuthRepository.FAKE_PASSWORD
         val session = success(auth.login(LoginParams(student.login, password)))
         val observed = auth.observeAuthSession()
 
+        for (invalid in listOf("a".repeat(7), "a".repeat(65), "wrong password", "пароль-123", "pass-word\n")) {
+            assertEquals(DeleteOwnAccountResult.INVALID_DATA, auth.deleteOwnAccount(invalid))
+            assertEquals(session, observed.value)
+        }
+        assertEquals(DeleteOwnAccountResult.INVALID_PASSWORD, auth.deleteOwnAccount("!".repeat(8)))
+        assertEquals(DeleteOwnAccountResult.INVALID_PASSWORD, auth.deleteOwnAccount("~".repeat(64)))
         assertEquals(DeleteOwnAccountResult.INVALID_PASSWORD, auth.deleteOwnAccount("wrong-password"))
         assertEquals(session, observed.value)
         assertEquals(DeleteOwnAccountResult.ACTIVE_RESERVATIONS, auth.deleteOwnAccount(password))

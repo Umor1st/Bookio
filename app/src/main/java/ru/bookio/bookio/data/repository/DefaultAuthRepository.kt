@@ -43,9 +43,51 @@ internal class DefaultAuthRepository(
 
     override suspend fun login(params: LoginParams): AuthResult = authenticate { remote.login(params) }
 
-    // Сетевой запрос и очистка сессии подключаются в Data-срезе.
-    override suspend fun deleteOwnAccount(password: String): DeleteOwnAccountResult =
-        DeleteOwnAccountResult.UNKNOWN_OUTCOME
+    override suspend fun deleteOwnAccount(password: String): DeleteOwnAccountResult {
+        val (token, revision) = mutex.withLock {
+            val session = currentSession() ?: return DeleteOwnAccountResult.INVALID_SESSION
+            session.accessToken to sessionRevision
+        }
+
+        try {
+            remote.deleteOwnAccount(token, password)
+        } catch (failure: RemoteApiFailure) {
+            return when {
+                failure.isInvalidSession -> {
+                    forgetDeletedAccountSession(revision)
+                    DeleteOwnAccountResult.INVALID_SESSION
+                }
+                failure.httpStatus == 400 && failure.apiCode == "INVALID_DATA" ->
+                    DeleteOwnAccountResult.INVALID_DATA
+                failure.httpStatus == 401 && failure.apiCode == "INVALID_CREDENTIALS" ->
+                    DeleteOwnAccountResult.INVALID_PASSWORD
+                failure.httpStatus == 403 && failure.apiCode == "FORBIDDEN" ->
+                    DeleteOwnAccountResult.FORBIDDEN
+                failure.httpStatus == 409 && failure.apiCode == "ACCOUNT_HAS_ACTIVE_RESERVATIONS" ->
+                    DeleteOwnAccountResult.ACTIVE_RESERVATIONS
+                else -> {
+                    if (failure.networkFailure || failure.httpStatus in 500..599) {
+                        restoreSession(expectedToken = token, expectedRevision = revision)
+                    }
+                    DeleteOwnAccountResult.UNKNOWN_OUTCOME
+                }
+            }
+        }
+        forgetDeletedAccountSession(revision)
+        return DeleteOwnAccountResult.SUCCESS
+    }
+
+    private suspend fun forgetDeletedAccountSession(revision: Long) = withContext(NonCancellable) {
+        mutex.withLock {
+            if (sessionRevision == revision) {
+                try {
+                    forgetSession()
+                } catch (_: IOException) {
+                    // Состояние уже очищено. При восстановлении /auth/me отклонит отозванный токен.
+                }
+            }
+        }
+    }
 
     private suspend fun authenticate(request: suspend () -> AuthSession): AuthResult {
         val revision = mutex.withLock { logoutRevision }
@@ -80,9 +122,15 @@ internal class DefaultAuthRepository(
         }
     }
 
-    private suspend fun restoreSession(expectedToken: String?): RestoreSessionResult {
+    private suspend fun restoreSession(
+        expectedToken: String?,
+        expectedRevision: Long? = null,
+    ): RestoreSessionResult {
         try {
             val (saved, revision) = mutex.withLock {
+                if (expectedRevision != null && expectedRevision != sessionRevision) {
+                    return currentRestoreResult()
+                }
                 val token = tokens.read()
                 if (expectedToken != null && token?.accessToken != expectedToken) {
                     return currentRestoreResult()

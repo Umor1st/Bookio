@@ -43,4 +43,12 @@ internal class AuthRemoteDataSource(private val client: HttpClient, origin: Stri
     suspend fun logout(token: String): Unit = request(HttpStatusCode.NoContent, {
         client.post("$authUrl/logout") { bearerAuth(token) }
     }) {}
+
+    suspend fun deleteOwnAccount(token: String, password: String): Unit = request(HttpStatusCode.NoContent, {
+        client.post("$authUrl/me/delete") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(DeleteOwnAccountRequest(password))
+        }
+    }) {}
 }
