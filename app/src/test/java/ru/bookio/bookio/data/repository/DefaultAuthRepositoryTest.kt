@@ -34,12 +34,14 @@ import ru.bookio.bookio.data.local.TokenStore
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
 import ru.bookio.bookio.data.remote.RemoteApiFailure
 import ru.bookio.bookio.data.remote.configureBookioClient
+import ru.bookio.bookio.di.AuthDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.AuthSession
 import ru.bookio.bookio.domain.model.User
 import ru.bookio.bookio.domain.model.UserRole
 import ru.bookio.bookio.domain.repository.AuthError
 import ru.bookio.bookio.domain.repository.AuthResult
+import ru.bookio.bookio.domain.repository.DeleteOwnAccountResult
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.LogoutResult
 import ru.bookio.bookio.domain.repository.RegisterStudentParams
@@ -464,6 +466,162 @@ class DefaultAuthRepositoryTest {
             assertEquals("INVALID_CREDENTIALS", failure.apiCode)
             assertFalse(failure.stackTraceToString().contains(TOKEN))
             assertFalse(failure.stackTraceToString().contains(PASSWORD))
+        }
+    }
+
+    @Test fun deleteOwnAccountSendsOnlyPasswordAndClearsSessionOnEmpty204() = runBlocking {
+        withRepository({ request ->
+            when (request.url.encodedPath) {
+                "/api/v1/auth/login" -> json(authResponse(student))
+                "/api/v1/auth/me/delete" -> {
+                    checkRequest(request, "me/delete", HttpMethod.Post, TOKEN)
+                    val body = request.body as OutgoingContent.ByteArrayContent
+                    assertEquals(ContentType.Application.Json, body.contentType?.withoutParameters())
+                    assertEquals("""{"password":"Raw-\"pass"}""", body.bytes().decodeToString())
+                    respond("", HttpStatusCode.NoContent)
+                }
+                else -> error("Unexpected request")
+            }
+        }) { repository ->
+            val auth = AuthDependencies(repository)
+            assertTrue(auth.login(login) is AuthResult.Success)
+
+            assertEquals(DeleteOwnAccountResult.SUCCESS, auth.deleteOwnAccount("Raw-\"pass"))
+            assertNull(auth.getCurrentSession())
+            assertNull(tokens.value)
+            assertEquals(1, tokens.clears)
+        }
+    }
+
+    @Test fun deleteOwnAccountUsesApiCodeToDecideWhetherToKeepSession() = runBlocking {
+        val responses = listOf(
+            Triple(HttpStatusCode.BadRequest, "INVALID_DATA", DeleteOwnAccountResult.INVALID_DATA),
+            Triple(HttpStatusCode.Unauthorized, "INVALID_CREDENTIALS", DeleteOwnAccountResult.INVALID_PASSWORD),
+            Triple(HttpStatusCode.Conflict, "ACCOUNT_HAS_ACTIVE_RESERVATIONS", DeleteOwnAccountResult.ACTIVE_RESERVATIONS),
+            Triple(HttpStatusCode.Forbidden, "FORBIDDEN", DeleteOwnAccountResult.FORBIDDEN),
+            Triple(HttpStatusCode.Unauthorized, "UNRECOGNIZED", DeleteOwnAccountResult.UNKNOWN_OUTCOME),
+            Triple(HttpStatusCode.Unauthorized, "INVALID_SESSION", DeleteOwnAccountResult.INVALID_SESSION),
+        )
+        val pending = ArrayDeque(responses)
+        withRepository({ request ->
+            when (request.url.encodedPath) {
+                "/api/v1/auth/login" -> json(authResponse(student))
+                "/api/v1/auth/me/delete" -> {
+                    checkRequest(request, "me/delete", HttpMethod.Post, TOKEN)
+                    val (status, code) = pending.removeFirst()
+                    json(apiError(code), status)
+                }
+                else -> error("Unexpected request")
+            }
+        }) { repository ->
+            val session = (repository.login(login) as AuthResult.Success).session
+            val stored = requireNotNull(tokens.value)
+            for ((_, _, expected) in responses.dropLast(1)) {
+                assertEquals(expected, repository.deleteOwnAccount(PASSWORD))
+                assertSame(session, repository.session.value)
+                assertSame(stored, tokens.value)
+                assertEquals(0, tokens.clears)
+            }
+            assertEquals(DeleteOwnAccountResult.INVALID_SESSION, repository.deleteOwnAccount(PASSWORD))
+            assertNull(repository.session.value)
+            assertNull(tokens.value)
+            assertEquals(1, tokens.clears)
+        }
+    }
+
+    @Test fun lostDeleteResponseChecksOldTokenWithoutConfirmingDeletion() = runBlocking {
+        for (status in listOf(HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.ServiceUnavailable)) {
+            val requests = ArrayDeque(listOf("login", "me/delete", "me"))
+            val updated = student.copy(status = AccountStatus.ACTIVE)
+            withRepository({ request ->
+                when (val path = requests.removeFirst()) {
+                    "login" -> {
+                        checkRequest(request, path, HttpMethod.Post)
+                        json(authResponse(student))
+                    }
+                    "me/delete" -> {
+                        checkRequest(request, path, HttpMethod.Post, TOKEN)
+                        throw IOException("Response lost")
+                    }
+                    else -> {
+                        checkRequest(request, path, HttpMethod.Get, TOKEN)
+                        when (status) {
+                            HttpStatusCode.OK -> json(userJson(updated))
+                            HttpStatusCode.Unauthorized -> json(apiError("INVALID_SESSION"), status)
+                            else -> json(apiError("INTERNAL_ERROR"), status)
+                        }
+                    }
+                }
+            }) { repository ->
+                val old = (repository.login(login) as AuthResult.Success).session
+                val stored = requireNotNull(tokens.value)
+                assertEquals(DeleteOwnAccountResult.UNKNOWN_OUTCOME, repository.deleteOwnAccount(PASSWORD))
+                assertTrue(requests.isEmpty())
+                when (status) {
+                    HttpStatusCode.OK -> {
+                        assertEquals(updated, repository.session.value?.user)
+                        assertSame(stored, tokens.value)
+                    }
+                    HttpStatusCode.Unauthorized -> {
+                        assertNull(repository.session.value)
+                        assertNull(tokens.value)
+                    }
+                    else -> {
+                        assertSame(old, repository.session.value)
+                        assertSame(stored, tokens.value)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun lateDeleteResponsesAndSessionProbeLeaveNewSignInIntact() = runBlocking {
+        for (expected in listOf(
+            DeleteOwnAccountResult.SUCCESS,
+            DeleteOwnAccountResult.INVALID_SESSION,
+            DeleteOwnAccountResult.UNKNOWN_OUTCOME,
+        )) {
+            val pending = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            val newToken = "A".repeat(43)
+            var logins = 0
+            withRepository({ request ->
+                when (request.url.encodedPath) {
+                    "/api/v1/auth/login" -> if (++logins == 1) json(authResponse(student))
+                        else json(authResponse(librarian).replace(TOKEN, newToken))
+                    "/api/v1/auth/me/delete" -> {
+                        checkRequest(request, "me/delete", HttpMethod.Post, TOKEN)
+                        if (expected == DeleteOwnAccountResult.UNKNOWN_OUTCOME) throw IOException("Response lost")
+                        pending.complete(Unit)
+                        reply.await()
+                        if (expected == DeleteOwnAccountResult.SUCCESS) respond("", HttpStatusCode.NoContent)
+                        else json(apiError("INVALID_SESSION"), HttpStatusCode.Unauthorized)
+                    }
+                    "/api/v1/auth/me" -> {
+                        assertEquals(DeleteOwnAccountResult.UNKNOWN_OUTCOME, expected)
+                        checkRequest(request, "me", HttpMethod.Get, TOKEN)
+                        pending.complete(Unit)
+                        reply.await()
+                        json(apiError("INVALID_SESSION"), HttpStatusCode.Unauthorized)
+                    }
+                    else -> error("Unexpected request")
+                }
+            }) { repository ->
+                assertTrue(repository.login(login) is AuthResult.Success)
+                val deleting = async { repository.deleteOwnAccount(PASSWORD) }
+                val newSession = try {
+                    withTimeout(2_000) {
+                        pending.await()
+                        (repository.login(login) as AuthResult.Success).session
+                    }
+                } finally {
+                    reply.complete(Unit)
+                }
+                assertEquals(expected, deleting.await())
+                assertSame(newSession, repository.session.value)
+                assertEquals(newToken, tokens.value?.accessToken)
+                assertEquals(0, tokens.clears)
+            }
         }
     }
 

@@ -24,6 +24,9 @@ internal class RegisterRequest(
 internal class LoginRequest(val login: String, val password: String)
 
 @Serializable
+internal class DeleteOwnAccountRequest(val password: String)
+
+@Serializable
 internal class AuthResponse(
     val accessToken: String,
     val tokenType: String,
