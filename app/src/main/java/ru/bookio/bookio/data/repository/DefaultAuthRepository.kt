@@ -17,6 +17,7 @@ import ru.bookio.bookio.domain.model.AuthSession
 import ru.bookio.bookio.domain.repository.AuthError
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.AuthResult
+import ru.bookio.bookio.domain.repository.DeleteOwnAccountResult
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.LogoutResult
 import ru.bookio.bookio.domain.repository.RegisterStudentParams
@@ -41,6 +42,10 @@ internal class DefaultAuthRepository(
         authenticate { remote.register(params) }
 
     override suspend fun login(params: LoginParams): AuthResult = authenticate { remote.login(params) }
+
+    // Сетевой запрос и очистка сессии подключаются в Data-срезе.
+    override suspend fun deleteOwnAccount(password: String): DeleteOwnAccountResult =
+        DeleteOwnAccountResult.UNKNOWN_OUTCOME
 
     private suspend fun authenticate(request: suspend () -> AuthSession): AuthResult {
         val revision = mutex.withLock { logoutRevision }

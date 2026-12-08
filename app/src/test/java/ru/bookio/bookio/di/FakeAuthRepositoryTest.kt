@@ -8,6 +8,7 @@ import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.UserRole
 import ru.bookio.bookio.domain.repository.AuthError
 import ru.bookio.bookio.domain.repository.AuthResult
+import ru.bookio.bookio.domain.repository.DeleteOwnAccountResult
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.LogoutResult
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
@@ -57,6 +58,64 @@ class FakeAuthRepositoryTest {
         assertEquals(LogoutResult.SUCCESS, AuthDependencies(repository).logout())
         assertNull(repository.currentSession())
         assertNull(observed.value)
+    }
+
+    @Test fun everyStudentStatusCanDeleteOwnAccountAndEndSession() = runBlocking {
+        val auth = AuthDependencies(repository)
+        val observed = auth.observeAuthSession()
+        val accounts = mapOf(
+            "pending" to AccountStatus.PENDING,
+            "student" to AccountStatus.ACTIVE,
+            "rejected" to AccountStatus.REJECTED,
+        )
+        for ((name, status) in accounts) {
+            val session = success(login(name))
+            assertEquals(status, session.user.status)
+            assertEquals(session, observed.value)
+
+            assertEquals(DeleteOwnAccountResult.SUCCESS, auth.deleteOwnAccount(FakeAuthRepository.FAKE_PASSWORD))
+            assertNull(observed.value)
+            assertEquals(RestoreSessionResult.NoSession, auth.restoreSession())
+            assertEquals(AuthResult.Failure(AuthError.INVALID_CREDENTIALS), login(name))
+            val registered = success(auth.registerStudent(registration(name)))
+            assertNotEquals(session.user.id, registered.user.id)
+        }
+    }
+
+    @Test fun accountDeletionRequiresSessionAndRejectsLibrarian() = runBlocking {
+        val auth = AuthDependencies(repository)
+        val password = FakeAuthRepository.FAKE_PASSWORD
+        assertEquals(DeleteOwnAccountResult.INVALID_SESSION, auth.deleteOwnAccount(password))
+
+        val session = success(login("librarian"))
+        assertEquals(DeleteOwnAccountResult.FORBIDDEN, auth.deleteOwnAccount(password))
+        assertEquals(session, auth.observeAuthSession().value)
+        assertEquals(session, success(login("librarian")))
+    }
+
+    @Test fun wrongPasswordAndActiveReservationsKeepSession() = runBlocking {
+        val student = defaultFakeUsers().single { it.login == "student" }
+        val auth = AuthDependencies(FakeAuthRepository(accountDeletionBlockedUserIds = setOf(student.id)))
+        val password = FakeAuthRepository.FAKE_PASSWORD
+        val session = success(auth.login(LoginParams(student.login, password)))
+        val observed = auth.observeAuthSession()
+
+        assertEquals(DeleteOwnAccountResult.INVALID_PASSWORD, auth.deleteOwnAccount("wrong-password"))
+        assertEquals(session, observed.value)
+        assertEquals(DeleteOwnAccountResult.ACTIVE_RESERVATIONS, auth.deleteOwnAccount(password))
+        assertEquals(session, observed.value)
+        assertEquals(RestoreSessionResult.Restored(session), auth.restoreSession())
+    }
+
+    @Test fun unknownDeletionOutcomeKeepsSessionAndAppliesOnce() = runBlocking {
+        val auth = AuthDependencies(repository)
+        val password = FakeAuthRepository.FAKE_PASSWORD
+        val session = success(login("student"))
+        repository.makeNextAccountDeletionOutcomeUnknown()
+
+        assertEquals(DeleteOwnAccountResult.UNKNOWN_OUTCOME, auth.deleteOwnAccount(password))
+        assertEquals(session, auth.observeAuthSession().value)
+        assertEquals(DeleteOwnAccountResult.SUCCESS, auth.deleteOwnAccount(password))
     }
 
     @Test fun restoreReflectsFakeSessionThroughUseCase() = runBlocking {

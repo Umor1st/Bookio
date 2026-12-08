@@ -28,6 +28,15 @@ sealed interface RestoreSessionResult {
 
 enum class LogoutResult { SUCCESS, LOCAL_STORAGE_FAILURE }
 
+enum class DeleteOwnAccountResult {
+    SUCCESS,
+    INVALID_PASSWORD,
+    INVALID_SESSION,
+    FORBIDDEN,
+    ACTIVE_RESERVATIONS,
+    UNKNOWN_OUTCOME,
+}
+
 enum class AuthError {
     INVALID_DATA, LOGIN_ALREADY_EXISTS, INVALID_CREDENTIALS, TEMPORARY_FAILURE, UNKNOWN
 }
@@ -43,4 +52,7 @@ interface AuthRepository {
 
     /** Успех подтверждает локальный выход, даже если серверу не удалось отозвать токен. */
     suspend fun logout(): LogoutResult
+
+    /** При подтверждённом удалении завершает соответствующую сессию. */
+    suspend fun deleteOwnAccount(password: String): DeleteOwnAccountResult
 }
