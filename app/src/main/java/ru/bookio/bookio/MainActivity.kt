@@ -30,19 +30,59 @@ class MainActivity : ComponentActivity() {
         })[AuthViewModel::class.java]
         setContent {
             BookioTheme {
-                AuthRoute(auth, onAuthenticated = {}, activeContent = { session, onProfile ->
-                    val d = AndroidAuthDependencies.getCatalog(applicationContext)
-                    val catalog = ViewModelProvider(this, object : ViewModelProvider.Factory {
-                        @Suppress("UNCHECKED_CAST")
-                        override fun <T : ViewModel> create(modelClass: Class<T>): T = CatalogViewModel(
-                            d.listBooks, d.getBook, d.listGenres, d.createBook, d.updateBook,
-                            d.archiveBook, d.restoreBook, AndroidAuthDependencies.getUploadBookCover(applicationContext),
-                        ) as T
-                    }).get("catalog-${session.user.id}", CatalogViewModel::class.java)
-                    CatalogRoute(catalog, librarian = session.user.role == UserRole.LIBRARIAN,
-                        onProfile = onProfile, onSignInRequired = { auth.accept(AuthIntent.Restore) },
-                        selectedCover = { uri -> applicationContext.contentResolver.selectedBookCover(uri) })
-                })
+                val showingReservations = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                val showingRequests = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                AuthRoute(auth, onAuthenticated = { showingReservations.value = false; showingRequests.value = false },
+                    onReservations = { showingReservations.value = true }, onRequests = { showingRequests.value = true },
+                    activeContent = { session, onProfile ->
+                        val d = AndroidAuthDependencies.getCatalog(applicationContext)
+                        val catalog = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                            @Suppress("UNCHECKED_CAST")
+                            override fun <T : ViewModel> create(modelClass: Class<T>): T = CatalogViewModel(
+                                d.listBooks, d.getBook, d.listGenres, d.createBook, d.updateBook,
+                                d.archiveBook, d.restoreBook, AndroidAuthDependencies.getUploadBookCover(applicationContext),
+                            ) as T
+                        }).get("catalog-${session.user.id}", CatalogViewModel::class.java)
+                        val reservationsData = AndroidAuthDependencies.getReservations(applicationContext)
+                        val decisions = AndroidAuthDependencies.getReservationDecisions(applicationContext)
+                        val reservations = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                            @Suppress("UNCHECKED_CAST")
+                            override fun <T : ViewModel> create(modelClass: Class<T>): T = ru.bookio.bookio.presentation.reservations.ReservationViewModel(
+                                reservationsData.createReservation, reservationsData.listMyReservations, decisions.cancelReservation, reservationsData.getReservation,
+                            ) as T
+                        }).get("reservations-${session.user.id}", ru.bookio.bookio.presentation.reservations.ReservationViewModel::class.java)
+                        if (session.user.role == UserRole.LIBRARIAN && showingRequests.value) {
+                            val requests = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                                @Suppress("UNCHECKED_CAST")
+                                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                                    val circulation = AndroidAuthDependencies.getReservationCirculation(applicationContext)
+                                    return ru.bookio.bookio.presentation.reservationdecisions.LibrarianRequestsViewModel(
+                                        reservationsData.listReservations, reservationsData.getReservation, decisions.approveReservation,
+                                        decisions.rejectReservation, decisions.cancelReservation, circulation.issueReservation, circulation.completeReservation,
+                                    ) as T
+                                }
+                            }).get("requests-${session.user.id}", ru.bookio.bookio.presentation.reservationdecisions.LibrarianRequestsViewModel::class.java)
+                            androidx.compose.runtime.LaunchedEffect(requests) { requests.accept(ru.bookio.bookio.presentation.reservationdecisions.LibrarianRequestsIntent.OpenList) }
+                            ru.bookio.bookio.presentation.reservationdecisions.LibrarianRequestsRoute(requests,
+                                onCatalog = { showingRequests.value = false; catalog.accept(ru.bookio.bookio.presentation.catalog.CatalogIntent.Retry) },
+                                onStudents = null, onProfile = { showingRequests.value = false; onProfile() },
+                                onSignInRequired = { showingRequests.value = false; auth.accept(AuthIntent.Restore) })
+                        } else if (session.user.role == UserRole.STUDENT && showingReservations.value) {
+                            androidx.compose.runtime.LaunchedEffect(reservations) {
+                                if (reservations.state.value.book == null) reservations.accept(ru.bookio.bookio.presentation.reservations.ReservationIntent.Load(ru.bookio.bookio.domain.model.ReservationGroup.ACTIVE))
+                            }
+                            ru.bookio.bookio.presentation.reservations.ReservationRoute(reservations,
+                                onBack = { showingReservations.value = false; catalog.accept(ru.bookio.bookio.presentation.catalog.CatalogIntent.RetryBook); catalog.accept(ru.bookio.bookio.presentation.catalog.CatalogIntent.Retry) },
+                                onProfile = { showingReservations.value = false; onProfile() },
+                                onSignInRequired = { showingReservations.value = false; auth.accept(AuthIntent.Restore) })
+                        } else {
+                            CatalogRoute(catalog, librarian = session.user.role == UserRole.LIBRARIAN, onProfile = onProfile,
+                                onSignInRequired = { auth.accept(AuthIntent.Restore) },
+                                onReserve = { reservations.accept(ru.bookio.bookio.presentation.reservations.ReservationIntent.OpenCreate(it)); showingReservations.value = true },
+                                onReservations = { reservations.accept(ru.bookio.bookio.presentation.reservations.ReservationIntent.Load(ru.bookio.bookio.domain.model.ReservationGroup.ACTIVE)); showingReservations.value = true },
+                                selectedCover = { uri -> applicationContext.contentResolver.selectedBookCover(uri) }, onRequests = { showingRequests.value = true })
+                        }
+                    })
             }
         }
     }
