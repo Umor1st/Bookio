@@ -46,7 +46,7 @@ import ru.bookio.bookio.presentation.ui.theme.bookioAuthColors
 import ru.bookio.bookio.presentation.components.BookioFloatingLabel
 import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
-// import ru.bookio.bookio.presentation.accountdeletion.AccountDeletionContent // этап удаления
+import ru.bookio.bookio.presentation.accountdeletion.AccountDeletionContent
 
 /** The caller owns the ViewModel and handles the transition to the appropriate role graph. */
 @Composable
@@ -224,8 +224,7 @@ fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {
                         Spacer(Modifier.height(24.dp)); Text("Прокрутите, чтобы прочитать документ целиком", color = c.muted, fontSize = BookioTextSize.helper)
                     }
                     AuthPage.DELETE_ACCOUNT -> {
-                        // AccountDeletionContent(password = state.deletionPassword, onPasswordChange = { onIntent(AuthIntent.ChangeDeletionPassword(it)) }, onDelete = { onIntent(AuthIntent.ConfirmDeletion) }, onCancel = { onIntent(AuthIntent.Back) }, available = true, busy = state.busy, error = state.deletionError, outcomeUnknown = state.deletionOutcomeUnknown, onVerify = { onIntent(AuthIntent.VerifyDeletion) })
-                        Text("Удаление аккаунта будет доступно позже.", color = c.muted)
+                        AccountDeletionContent(password = state.deletionPassword, onPasswordChange = { onIntent(AuthIntent.ChangeDeletionPassword(it)) }, onDelete = { onIntent(AuthIntent.ConfirmDeletion) }, onCancel = { onIntent(AuthIntent.Back) }, available = true, busy = state.busy, error = state.deletionError, outcomeUnknown = state.deletionOutcomeUnknown, onVerify = { onIntent(AuthIntent.VerifyDeletion) })
                     }
                     else -> Unit
                 }
