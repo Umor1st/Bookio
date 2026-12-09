@@ -21,13 +21,12 @@ import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.*
 import android.net.Uri
 import ru.bookio.bookio.domain.repository.SelectedBookCover
-// import ru.bookio.bookio.presentation.reviews.* // этап рецензий
+import ru.bookio.bookio.presentation.reviews.*
 
-@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null /* , reviewsViewModel: ReviewsViewModel? = null */) {
+@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null) {
     val state by viewModel.state.collectAsState()
     LaunchedEffect(viewModel) { viewModel.accept(CatalogIntent.Retry) }
     LaunchedEffect(viewModel) { viewModel.effects.collect { if (it is CatalogEffect.SignInRequired) onSignInRequired() } }
-    /* Подключение рецензий — этап 3.
     LaunchedEffect(reviewsViewModel) { reviewsViewModel?.effects?.collect { effect -> when (effect) {
         ReviewsEffect.SignInRequired -> onSignInRequired()
         is ReviewsEffect.Updated -> viewModel.accept(CatalogIntent.ReviewUpdated(effect.bookId, effect.result))
@@ -40,8 +39,6 @@ import ru.bookio.bookio.domain.repository.SelectedBookCover
             ReviewsSection(book, if (reviewState.bookId == book.summary.id) reviewState else ReviewsState(loading = true), reviewsViewModel::accept, !librarian)
         }
     }
-    */
-    val reviews: @Composable (ru.bookio.bookio.domain.model.BookDetail) -> Unit = {}
     if (librarian) LibrarianCatalogScreen(state.librarianState(), viewModel::accept, onProfile, onStudents, selectedCover, onRequests, reviews)
     else CatalogScreen(state.studentState(), viewModel::accept, onProfile, onReserve, onReservations, onFavorites, reviews)
 }
@@ -53,8 +50,7 @@ import ru.bookio.bookio.domain.repository.SelectedBookCover
     Column(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
         if (state.details.open) {
             Column(Modifier.weight(1f)) {
-            // Избранное подключается на этапе 3: showFavorite = true.
-            BookDetailsScreen(state.details, c, onIntent, showFavorite = false, reviews = reviews,
+            BookDetailsScreen(state.details, c, onIntent, showFavorite = true, reviews = reviews,
                 details = { book -> Surface(color = c.insetSurface, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) { Text("★ ${book.summary.averageRating ?: "—"}   ·   ${if (book.summary.stock.availableCopies > 0) "В наличии: ${book.summary.stock.availableCopies}" else "Нет свободных экземпляров"}", Modifier.padding(10.dp), color = c.accent) } },
                 actions = { book ->
                     Button(onClick = { onReserve?.invoke(book.summary) }, enabled = onReserve != null && book.summary.acceptingReservations && book.summary.stock.availableCopies > 0, modifier = Modifier.fillMaxWidth()) { Text(if (!book.summary.acceptingReservations || book.summary.stock.availableCopies <= 0) "Недоступно" else "Забронировать") }
