@@ -20,13 +20,13 @@ import ru.bookio.bookio.presentation.ui.theme.BookioColors
 import ru.bookio.bookio.presentation.ui.theme.BookioTextSize
 import ru.bookio.bookio.presentation.ui.theme.CatalogColors
 
-@Composable internal fun BookioNavigationBar(c: CatalogColors, onCatalog: () -> Unit, onProfile: () -> Unit, librarian: Boolean, profileSelected: Boolean) {
+@Composable internal fun BookioNavigationBar(c: CatalogColors, onCatalog: () -> Unit, onProfile: () -> Unit, librarian: Boolean, profileSelected: Boolean, onStudents: (() -> Unit)? = null, studentsSelected: Boolean = false, onReservations: (() -> Unit)? = null, reservationsSelected: Boolean = false, enabled: Boolean = true, onRequests: (() -> Unit)? = null, requestsSelected: Boolean = false, onFavorites: (() -> Unit)? = null, favoritesSelected: Boolean = false) {
     Surface(color = c.surface) {
         Row(Modifier.fillMaxWidth().height(78.dp).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            CatalogNavigationItem("Каталог", 0, selected = !profileSelected, available = true, c = c, modifier = Modifier.weight(1f), onClick = onCatalog)
-            CatalogNavigationItem(if (librarian) "Заявки" else "Избранное", if (librarian) 2 else 1, selected = false, available = false, c = c, modifier = Modifier.weight(1f), onClick = {})
-            CatalogNavigationItem(if (librarian) "Ученики" else "Брони", if (librarian) 4 else 2, selected = false, available = false, c = c, modifier = Modifier.weight(1f), onClick = {})
-            CatalogNavigationItem("Профиль", 3, selected = profileSelected, available = true, c = c, modifier = Modifier.weight(1f), onClick = onProfile)
+            CatalogNavigationItem("Каталог", 0, selected = !profileSelected && !studentsSelected && !reservationsSelected && !requestsSelected && !favoritesSelected, available = enabled, c = c, modifier = Modifier.weight(1f), onClick = onCatalog)
+            CatalogNavigationItem(if (librarian) "Заявки" else "Избранное", if (librarian) 2 else 1, selected = if (librarian) requestsSelected else favoritesSelected, available = enabled && if (librarian) onRequests != null else onFavorites != null, c = c, modifier = Modifier.weight(1f), onClick = { if (librarian) onRequests?.invoke() else onFavorites?.invoke() })
+            CatalogNavigationItem(if (librarian) "Ученики" else "Брони", if (librarian) 4 else 2, selected = if (librarian) studentsSelected else reservationsSelected, available = enabled && if (librarian) onStudents != null else onReservations != null, c = c, modifier = Modifier.weight(1f), onClick = { if (librarian) onStudents?.invoke() else onReservations?.invoke() })
+            CatalogNavigationItem("Профиль", 3, selected = profileSelected, available = enabled, c = c, modifier = Modifier.weight(1f), onClick = onProfile)
         }
     }
 }
@@ -35,7 +35,7 @@ import ru.bookio.bookio.presentation.ui.theme.CatalogColors
 @Composable private fun CatalogNavigationItem(label: String, icon: Int, selected: Boolean, available: Boolean, c: CatalogColors, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = if (available) c.accent else c.muted.copy(alpha = 0.6f)
     Column(modifier.clickable(enabled = available, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.width(56.dp).height(32.dp).background(if (selected) c.background else BookioColors.transparent, RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(56.dp).height(32.dp).background(if (selected) c.insetSurface else BookioColors.transparent, RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
             NavigationIcon(icon, tint)
         }
         Spacer(Modifier.height(3.dp))
