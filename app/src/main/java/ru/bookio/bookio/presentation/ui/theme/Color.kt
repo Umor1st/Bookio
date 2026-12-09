@@ -19,7 +19,8 @@ data class AuthColors(
 /** Цвета каталога и формы управления фондом. */
 data class CatalogColors(
     val background: Color, val surface: Color, val text: Color, val muted: Color,
-    val primary: Color, val accent: Color,
+    val primary: Color, val accent: Color, val insetSurface: Color,
+    val reviewSurface: Color, val reviewStar: Color,
 )
 
 object BookioColors {
@@ -35,11 +36,13 @@ object BookioColors {
     )
     val lightCatalog = CatalogColors(
         background = Color(0xFFD0BAA3), surface = Color(0xFFFFFDF8), text = Color(0xFF39223C),
-        muted = Color(0xFF665A59), primary = Color(0xFF324F4A), accent = Color(0xFF324F4A),
+        muted = Color(0xFF665A59), primary = Color(0xFF324F4A), accent = Color(0xFF324F4A), insetSurface = Color(0xFFE9DCCC),
+        reviewSurface = Color(0xFFF7E9DC), reviewStar = Color(0xFFAB7B3E),
     )
     val darkCatalog = CatalogColors(
         background = Color(0xFF1B1520), surface = Color(0xFF302735), text = Color(0xFFF4EDEB),
-        muted = Color(0xFFCCC2C5), primary = Color(0xFF286B58), accent = Color(0xFFABD9CB),
+        muted = Color(0xFFCCC2C5), primary = Color(0xFF286B58), accent = Color(0xFFABD9CB), insetSurface = Color(0xFF1B1520),
+        reviewSurface = Color(0xFF49394A), reviewStar = Color(0xFFD8B889),
     )
 
     val error = Color(0xFFB3261E) // Ошибки ввода и опасные действия.
@@ -48,4 +51,5 @@ object BookioColors {
     val onArtwork = Color.White // Текст и линии на тёмных обложках.
     val transparent = Color.Transparent
     val placeholderCovers = listOf(Color(0xFF324F4A), Color(0xFF39223C), Color(0xFF592B41), Color(0xFF424E34))
+    val darkPlaceholderCovers = listOf(Color(0xFF286D5C), Color(0xFF503B55), Color(0xFF704B5D), Color(0xFF4E6047))
 }

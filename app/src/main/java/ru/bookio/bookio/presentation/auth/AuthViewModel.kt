@@ -17,7 +17,7 @@ enum class AuthPage { LOADING, LOGIN, REGISTER, WAITING, REJECTED, RETRY, ACTIVE
 enum class LegalDocument(val title: String) {
     TERMS("Пользовательское соглашение"),
     CONSENT("Согласие на обработку данных"),
-    PRIVACY("Политика конфиденциальности"),
+    PRIVACY("Политика обработки персональных данных"),
 }
 
 data class AuthState(
@@ -30,6 +30,9 @@ data class AuthState(
     val legalReturnPage: AuthPage = AuthPage.REGISTER, val document: LegalDocument? = null,
     val documentReturnPage: AuthPage = AuthPage.LEGAL,
     val touched: Set<AuthField> = emptySet(),
+    val deletionPassword: String = "", val deletionError: String? = null,
+    val confirmingDeletion: Boolean = false, val deletionOutcomeUnknown: Boolean = false,
+    val notice: String? = null,
 )
 
 fun AuthState.fieldError(field: AuthField): String? {
@@ -63,6 +66,13 @@ sealed interface AuthIntent {
     data object OpenLegal : AuthIntent
     data class OpenDocument(val document: LegalDocument) : AuthIntent
     data object OpenDeleteAccount : AuthIntent
+    data class ChangeDeletionPassword(val value: String) : AuthIntent
+    data object ConfirmDeletion : AuthIntent
+    data object DismissDeletionConfirmation : AuthIntent
+    data object DeleteAccount : AuthIntent
+    data object VerifyDeletion : AuthIntent
+    data object DismissNotice : AuthIntent
+    data object ReturnToActive : AuthIntent
     data object Back : AuthIntent
 }
 sealed interface AuthEffect { data class Authenticated(val session: AuthSession) : AuthEffect }
@@ -73,6 +83,7 @@ class AuthViewModel(
     private val restore: RestoreSession,
     private val logout: Logout,
     private val observeSession: ObserveAuthSession,
+    private val deleteOwnAccount: DeleteOwnAccount? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(AuthState())
     val state = mutableState.asStateFlow()
@@ -109,13 +120,22 @@ class AuthViewModel(
             is AuthIntent.SetDataProcessing -> mutableState.update { it.copy(acceptedDataProcessing = intent.accepted) }
             AuthIntent.OpenLegal -> mutableState.update { it.copy(legalReturnPage = it.page, page = AuthPage.LEGAL) }
             is AuthIntent.OpenDocument -> mutableState.update { it.copy(document = intent.document, documentReturnPage = it.page, page = AuthPage.DOCUMENT) }
-            AuthIntent.OpenDeleteAccount -> mutableState.update { it.copy(page = AuthPage.DELETE_ACCOUNT) }
+            AuthIntent.OpenDeleteAccount -> if (state.value.session?.user?.role == ru.bookio.bookio.domain.model.UserRole.STUDENT) mutableState.update { it.copy(page = AuthPage.DELETE_ACCOUNT, deletionPassword = "", deletionError = null, deletionOutcomeUnknown = false) }
+            is AuthIntent.ChangeDeletionPassword -> mutableState.update { it.copy(deletionPassword = intent.value, deletionError = null) }
+            AuthIntent.ConfirmDeletion -> if (state.value.deletionPassword.isNotEmpty() && !state.value.deletionOutcomeUnknown) mutableState.update { it.copy(confirmingDeletion = true) }
+            AuthIntent.DismissDeletionConfirmation -> mutableState.update { it.copy(confirmingDeletion = false) }
+            AuthIntent.DeleteAccount -> deleteAccount()
+            AuthIntent.VerifyDeletion -> verifyDeletion()
+            AuthIntent.DismissNotice -> mutableState.update { it.copy(notice = null) }
+            AuthIntent.ReturnToActive -> mutableState.update {
+                if (it.session?.user?.status == AccountStatus.ACTIVE && it.page in setOf(AuthPage.LEGAL, AuthPage.DOCUMENT, AuthPage.DELETE_ACCOUNT)) it.copy(page = AuthPage.ACTIVE, deletionPassword = "", deletionError = null, confirmingDeletion = false, deletionOutcomeUnknown = false) else it
+            }
             AuthIntent.Back -> mutableState.update { it.copy(page = when (it.page) {
                 AuthPage.DOCUMENT -> it.documentReturnPage
                 AuthPage.LEGAL -> it.legalReturnPage
-                AuthPage.DELETE_ACCOUNT -> AuthPage.ACTIVE
+                AuthPage.DELETE_ACCOUNT -> when (it.session?.user?.status) { AccountStatus.PENDING -> AuthPage.WAITING; AccountStatus.REJECTED -> AuthPage.REJECTED; else -> AuthPage.ACTIVE }
                 else -> it.page
-            }) }
+            }, deletionPassword = "", deletionError = null, confirmingDeletion = false, deletionOutcomeUnknown = false) }
             AuthIntent.Restore -> runAction {
                 when (val result = restore()) {
                     is RestoreSessionResult.Restored -> route(result.session)
@@ -129,6 +149,36 @@ class AuthViewModel(
             }
             AuthIntent.Submit -> submit()
         }
+    }
+
+    private fun deleteAccount() {
+        val s = state.value
+        val action = deleteOwnAccount ?: return
+        if (s.page != AuthPage.DELETE_ACCOUNT || !s.confirmingDeletion || s.deletionPassword.isEmpty() || s.deletionOutcomeUnknown) return
+        runAction {
+            val result = action(s.deletionPassword)
+            when (result) {
+                DeleteOwnAccountResult.SUCCESS -> mutableState.update { AuthState(page = AuthPage.LOGIN, notice = "Аккаунт удалён.") }
+                DeleteOwnAccountResult.INVALID_SESSION -> mutableState.update { AuthState(page = AuthPage.LOGIN, error = "Сессия завершена. Войдите снова.") }
+                else -> mutableState.update { it.copy(confirmingDeletion = false, deletionPassword = if (result == DeleteOwnAccountResult.UNKNOWN_OUTCOME) "" else it.deletionPassword, deletionOutcomeUnknown = result == DeleteOwnAccountResult.UNKNOWN_OUTCOME, deletionError = when (result) {
+                    DeleteOwnAccountResult.INVALID_DATA -> "Проверьте формат пароля."
+                    DeleteOwnAccountResult.INVALID_PASSWORD -> "Неверный текущий пароль."
+                    DeleteOwnAccountResult.FORBIDDEN -> "Удаление доступно только ученику."
+                    DeleteOwnAccountResult.ACTIVE_RESERVATIONS -> "Отмените доступные для отмены бронирования или обратитесь к библиотекарю для завершения выдачи."
+                    DeleteOwnAccountResult.UNKNOWN_OUTCOME -> "Не удалось подтвердить результат удаления. Проверьте состояние аккаунта перед повтором."
+                    else -> null
+                }) }
+            }
+        }
+    }
+
+    private fun verifyDeletion() {
+        if (!state.value.deletionOutcomeUnknown) return
+        runAction { when (val result = restore()) {
+            is RestoreSessionResult.Restored -> { mutableState.update { it.copy(session = result.session, deletionOutcomeUnknown = false, deletionError = "Аккаунт доступен. При необходимости повторите удаление.") } }
+            RestoreSessionResult.NoSession -> mutableState.update { AuthState(page = AuthPage.LOGIN, notice = "Сессия завершена. Не удалось подтвердить результат удаления; попробуйте войти в аккаунт.") }
+            RestoreSessionResult.RetryableFailure -> mutableState.update { it.copy(deletionError = "Не удалось проверить состояние аккаунта. Проверьте подключение и повторите.") }
+        } }
     }
 
     private fun submit() {

@@ -18,13 +18,15 @@ fun bookioAuthColors(): AuthColors = if (isSystemInDarkTheme()) BookioColors.dar
 fun bookioCatalogColors(): CatalogColors = if (isSystemInDarkTheme()) BookioColors.darkCatalog else BookioColors.lightCatalog
 
 private val DarkColorScheme = darkColorScheme(
-    primary = MaterialDarkPrimary,
+    primary = BookioColors.darkCatalog.primary,
+    onPrimary = BookioColors.onArtwork,
     secondary = MaterialDarkSecondary,
     tertiary = MaterialDarkTertiary
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = MaterialLightPrimary,
+    primary = BookioColors.lightCatalog.primary,
+    onPrimary = BookioColors.onArtwork,
     secondary = MaterialLightSecondary,
     tertiary = MaterialLightTertiary
 )
@@ -33,7 +35,7 @@ private val LightColorScheme = lightColorScheme(
 fun BookioTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
