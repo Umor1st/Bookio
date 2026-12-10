@@ -57,7 +57,13 @@ fun LibrarianCatalogScreen(state: LibrarianCatalogState, onIntent: (CatalogInten
         if (uri != null && selectedCover != null && state.form != null && !state.actionBusy && !state.coverRefreshRequired) onIntent(CatalogIntent.SelectCover(selectedCover(uri), uri.toString()))
     }
     val chooseCover = { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }
-    BackHandler(enabled = state.details.open || state.form != null) { onIntent(if (state.form != null) CatalogIntent.CloseForm else CatalogIntent.CloseBook) }
+    BackHandler(enabled = state.details.open || state.form != null || state.archived) {
+        if (!state.actionBusy) onIntent(when {
+            state.form != null -> CatalogIntent.CloseForm
+            state.details.open -> CatalogIntent.CloseBook
+            else -> CatalogIntent.SetArchived(false)
+        })
+    }
     state.actionError?.let { message -> AlertDialog(onDismissRequest = { onIntent(CatalogIntent.DismissActionError) }, text = { Text(message) }, confirmButton = { TextButton(onClick = { onIntent(CatalogIntent.DismissActionError) }) { Text("Понятно") } }) }
     if (state.archiveConfirmation) AlertDialog(onDismissRequest = { onIntent(CatalogIntent.DismissArchive) }, title = { Text("Архивировать книгу?") }, text = { Text("«${state.details.book?.summary?.title.orEmpty()}»\n\nКнига исчезнет из каталога, но история заявок сохранится.") }, confirmButton = { Button(onClick = { onIntent(CatalogIntent.Archive) }, colors = ButtonDefaults.buttonColors(containerColor = BookioColors.error)) { Text("В архив") } }, dismissButton = { TextButton(onClick = { onIntent(CatalogIntent.DismissArchive) }) { Text("Отмена") } })
     CatalogFilters(state.browse, c, onIntent)
