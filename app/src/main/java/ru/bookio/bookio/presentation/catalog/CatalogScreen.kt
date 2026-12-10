@@ -23,7 +23,7 @@ import android.net.Uri
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.presentation.reviews.*
 
-@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null) {
+@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null, onCloseBook: (() -> Unit)? = null) {
     val state by viewModel.state.collectAsState()
     LaunchedEffect(viewModel) { viewModel.accept(CatalogIntent.Retry) }
     LaunchedEffect(viewModel) { viewModel.effects.collect { if (it is CatalogEffect.SignInRequired) onSignInRequired() } }
@@ -40,7 +40,10 @@ import ru.bookio.bookio.presentation.reviews.*
         }
     }
     if (librarian) LibrarianCatalogScreen(state.librarianState(), viewModel::accept, onProfile, onStudents, selectedCover, onRequests, reviews)
-    else CatalogScreen(state.studentState(), viewModel::accept, onProfile, onReserve, onReservations, onFavorites, reviews)
+    else CatalogScreen(state.studentState(), { intent ->
+        viewModel.accept(intent)
+        if (intent == CatalogIntent.CloseBook && state.detailOpen) onCloseBook?.invoke()
+    }, onProfile, onReserve, onReservations, onFavorites, reviews)
 }
 
 @Composable fun CatalogScreen(state: StudentCatalogState, onIntent: (CatalogIntent) -> Unit, onProfile: () -> Unit, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviews: @Composable (ru.bookio.bookio.domain.model.BookDetail) -> Unit = {}) {

@@ -50,9 +50,10 @@ import ru.bookio.bookio.presentation.accountdeletion.AccountDeletionContent
 
 /** The caller owns the ViewModel and handles the transition to the appropriate role graph. */
 @Composable
-fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, activeContent: @Composable ((AuthSession, () -> Unit) -> Unit)? = null, onStudents: (() -> Unit)? = null, onReservations: (() -> Unit)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null) {
+fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, activeContent: @Composable ((AuthSession, () -> Unit) -> Unit)? = null, onStudents: (() -> Unit)? = null, onReservations: (() -> Unit)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, profileState: MutableState<Boolean>? = null, onProfileBack: (() -> Unit)? = null) {
     val state by viewModel.state.collectAsState()
-    var showingProfile by remember { mutableStateOf(false) }
+    val localProfileState = remember { mutableStateOf(false) }
+    var showingProfile by (profileState ?: localProfileState)
     LaunchedEffect(state.page) { if (state.page in setOf(AuthPage.LOGIN, AuthPage.REGISTER, AuthPage.WAITING, AuthPage.REJECTED)) showingProfile = false }
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { if (it is AuthEffect.Authenticated) onAuthenticated(it.session) }
@@ -62,16 +63,17 @@ fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, 
         activeContent(session) { showingProfile = true }
     } else {
         if (state.page == AuthPage.ACTIVE && showingProfile) {
-            BackHandler { showingProfile = false }
-            ProfileScreen(session = state.session, busy = state.busy, onIntent = viewModel::accept, onBack = { showingProfile = false }, onStudents = onStudents?.let { navigate -> { navigate(); showingProfile = false } }, onReservations = onReservations?.let { navigate -> { navigate(); showingProfile = false } }, onRequests = onRequests?.let { navigate -> { navigate(); showingProfile = false } }, onFavorites = onFavorites?.let { navigate -> { navigate(); showingProfile = false } })
+            BackHandler { if (onProfileBack != null) onProfileBack() else showingProfile = false }
+            ProfileScreen(session = state.session, busy = state.busy, onIntent = viewModel::accept, onBack = { if (onProfileBack != null) onProfileBack() else showingProfile = false }, onStudents = onStudents?.let { navigate -> { navigate(); showingProfile = false } }, onReservations = onReservations?.let { navigate -> { navigate(); showingProfile = false } }, onRequests = onRequests?.let { navigate -> { navigate(); showingProfile = false } }, onFavorites = onFavorites?.let { navigate -> { navigate(); showingProfile = false } })
         } else if (session?.user?.role == UserRole.STUDENT && session.user.status == AccountStatus.ACTIVE && state.page == AuthPage.DELETE_ACCOUNT) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().background(bookioAuthColors().background).safeDrawingPadding()) {
                 Box(Modifier.weight(1f)) { AuthScreen(state, viewModel::accept) }
                 BookioNavigationBar(bookioCatalogColors(),
                     onCatalog = { viewModel.accept(AuthIntent.ReturnToActive); showingProfile = false },
                     onProfile = { viewModel.accept(AuthIntent.ReturnToActive); showingProfile = true },
                     librarian = false, profileSelected = true,
-                    onReservations = onReservations?.let { navigate -> { viewModel.accept(AuthIntent.ReturnToActive); showingProfile = false; navigate() } },
+                    onReservations = onReservations?.let { navigate -> { viewModel.accept(AuthIntent.ReturnToActive); navigate(); showingProfile = false } },
+                    onFavorites = onFavorites?.let { navigate -> { viewModel.accept(AuthIntent.ReturnToActive); navigate(); showingProfile = false } },
                     enabled = !state.busy)
             }
         } else AuthScreen(state, viewModel::accept)
@@ -82,7 +84,9 @@ fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, 
 @Composable
 fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {
     val c = bookioAuthColors()
-    BackHandler(enabled = state.page in setOf(AuthPage.LEGAL, AuthPage.DOCUMENT, AuthPage.DELETE_ACCOUNT)) { onIntent(AuthIntent.Back) }
+    BackHandler(enabled = state.page in setOf(AuthPage.REGISTER, AuthPage.LEGAL, AuthPage.DOCUMENT, AuthPage.DELETE_ACCOUNT)) {
+        if (!state.busy) onIntent(if (state.page == AuthPage.REGISTER) AuthIntent.OpenLogin else AuthIntent.Back)
+    }
     Box(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
         when (state.page) {
             AuthPage.LOGIN, AuthPage.REGISTER -> Column(

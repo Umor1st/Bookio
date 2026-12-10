@@ -3,6 +3,7 @@ package ru.bookio.bookio
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -58,8 +59,41 @@ class MainActivity : ComponentActivity() {
                 var showingFavorites by rememberSaveable { mutableStateOf(false) }
                 var showingReservations by rememberSaveable { mutableStateOf(false) }
                 var showingRequests by rememberSaveable { mutableStateOf(false) }
-                AuthRoute(auth, onAuthenticated = { showingApprovals = false; showingDirectory = false; showingReservations = false; showingRequests = false; showingFavorites = false }, onStudents = { showingRequests = false; showingApprovals = false; showingDirectory = true }, onReservations = { showingFavorites = false; showingReservations = true }, onFavorites = { showingReservations = false; showingFavorites = true }, onRequests = { showingApprovals = false; showingDirectory = false; showingRequests = true }, activeContent = { session, onProfile ->
+                var bookOpenedFromFavorites by rememberSaveable { mutableStateOf(false) }
+                val profileState = rememberSaveable { mutableStateOf(false) }
+                var history by rememberSaveable { mutableStateOf("") }
+                fun currentScreen(): String = when {
+                    profileState.value -> "profile"
+                    showingApprovals -> "approvals"
+                    showingDirectory -> "directory"
+                    showingRequests -> "requests"
+                    showingFavorites -> "favorites"
+                    showingReservations -> "reservations"
+                    else -> "catalog"
+                }
+                fun showScreen(screen: String) {
+                    profileState.value = screen == "profile"
+                    showingApprovals = screen == "approvals"
+                    showingDirectory = screen == "directory"
+                    showingRequests = screen == "requests"
+                    showingFavorites = screen == "favorites"
+                    showingReservations = screen == "reservations"
+                }
+                fun navigate(screen: String) {
+                    val current = currentScreen()
+                    if (current != screen) {
+                        history = listOf(history, current).filter { it.isNotEmpty() }.joinToString(",")
+                        showScreen(screen)
+                    }
+                }
+                fun goBack() {
+                    val previous = history.substringAfterLast(',', history).ifEmpty { "catalog" }
+                    history = history.substringBeforeLast(',', "")
+                    showScreen(previous)
+                }
+                AuthRoute(auth, onAuthenticated = { showingApprovals = false; showingDirectory = false; showingReservations = false; showingRequests = false; showingFavorites = false; history = ""; profileState.value = false }, onStudents = { navigate("directory") }, onReservations = { navigate("reservations") }, onFavorites = { navigate("favorites") }, onRequests = { navigate("requests") }, profileState = profileState, onProfileBack = { goBack() }, activeContent = { session, onProfile ->
                     run {
+                        BackHandler(enabled = history.isNotEmpty()) { goBack() }
                         val catalogDependencies = AndroidAuthDependencies.getCatalog(applicationContext)
                         val catalog = ViewModelProvider(this, object : ViewModelProvider.Factory {
                             @Suppress("UNCHECKED_CAST")
@@ -96,7 +130,7 @@ class MainActivity : ComponentActivity() {
                                     return StudentApprovalViewModel(dependencies.loadPendingStudents, dependencies.decideStudentRegistration) as T
                                 }
                             }).get("approvals-${session.user.id}", StudentApprovalViewModel::class.java)
-                            StudentApprovalRoute(approvals, onBack = { showingApprovals = false; showingDirectory = true }, onSignInRequired = { showingApprovals = false; auth.accept(AuthIntent.Restore) }, onProfile = { showingApprovals = false; onProfile() }, onRequests = { showingApprovals = false; showingRequests = true }, onCatalog = { showingApprovals = false; showingDirectory = false })
+                            StudentApprovalRoute(approvals, onBack = { goBack() }, onSignInRequired = { showingApprovals = false; auth.accept(AuthIntent.Restore) }, onProfile = { navigate("profile") }, onRequests = { navigate("requests") }, onCatalog = { navigate("catalog") })
                         } else if (session.user.role == UserRole.LIBRARIAN && showingDirectory) {
                             val directory = AndroidAuthDependencies.getStudentDirectory(applicationContext)
                             val students = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -106,7 +140,7 @@ class MainActivity : ComponentActivity() {
                                     return StudentDirectoryViewModel(directory.listStudents, directory.getStudent, directory.updateStudent) as T
                                 }
                             }).get("directory-${session.user.id}", StudentDirectoryViewModel::class.java)
-                            StudentDirectoryRoute(students, onCatalog = { showingDirectory = false }, onRequests = { showingDirectory = false; showingRequests = true }, onProfile = { showingDirectory = false; onProfile() }, onApprovals = { showingDirectory = false; showingApprovals = true }, onSignInRequired = { showingDirectory = false; auth.accept(AuthIntent.Restore) })
+                            StudentDirectoryRoute(students, onCatalog = { navigate("catalog") }, onRequests = { navigate("requests") }, onProfile = { navigate("profile") }, onApprovals = { navigate("approvals") }, onSignInRequired = { showingDirectory = false; auth.accept(AuthIntent.Restore) })
                         } else if (session.user.role == UserRole.LIBRARIAN && showingRequests) {
                             val requests = ViewModelProvider(this, object : ViewModelProvider.Factory {
                                 @Suppress("UNCHECKED_CAST")
@@ -117,7 +151,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }).get("requests-${session.user.id}", LibrarianRequestsViewModel::class.java)
                             LaunchedEffect(requests) { requests.accept(LibrarianRequestsIntent.OpenList) }
-                            LibrarianRequestsRoute(requests, onCatalog = { showingRequests = false; catalog.accept(CatalogIntent.Retry) }, onStudents = { showingRequests = false; showingDirectory = true }, onProfile = { showingRequests = false; onProfile() }, onSignInRequired = { showingRequests = false; auth.accept(AuthIntent.Restore) })
+                            LibrarianRequestsRoute(requests, onCatalog = { navigate("catalog"); catalog.accept(CatalogIntent.Retry) }, onStudents = { navigate("directory") }, onProfile = { navigate("profile") }, onSignInRequired = { showingRequests = false; auth.accept(AuthIntent.Restore) })
                         } else if (session.user.role == UserRole.STUDENT && showingFavorites) {
                             val favoritesDependencies = AndroidAuthDependencies.getFavorites(applicationContext)
                             val favorites = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -127,11 +161,11 @@ class MainActivity : ComponentActivity() {
                                     return FavoritesViewModel(favoritesDependencies.listFavorites) as T
                                 }
                             }).get("favorites-${session.user.id}", FavoritesViewModel::class.java)
-                            FavoritesRoute(favorites, onCatalog = { showingFavorites = false; catalog.accept(CatalogIntent.CloseBook) }, onProfile = { showingFavorites = false; onProfile() }, onReservations = { showingFavorites = false; showingReservations = true }, onBook = { id -> showingFavorites = false; catalog.accept(CatalogIntent.OpenBook(id)) }, onSignInRequired = { showingFavorites = false; auth.accept(AuthIntent.Restore) })
+                            FavoritesRoute(favorites, onCatalog = { navigate("catalog"); catalog.accept(CatalogIntent.CloseBook) }, onProfile = { navigate("profile") }, onReservations = { navigate("reservations") }, onBook = { id -> navigate("catalog"); bookOpenedFromFavorites = true; catalog.accept(CatalogIntent.OpenBook(id)) }, onSignInRequired = { showingFavorites = false; auth.accept(AuthIntent.Restore) })
                         } else if (session.user.role == UserRole.STUDENT && showingReservations) {
-                            ReservationRoute(reservations, onBack = { showingReservations = false; catalog.accept(CatalogIntent.RetryBook); catalog.accept(CatalogIntent.Retry) }, onProfile = { showingReservations = false; onProfile() }, onSignInRequired = { showingReservations = false; auth.accept(AuthIntent.Restore) }, onFavorites = { showingReservations = false; showingFavorites = true })
+                            ReservationRoute(reservations, onBack = { goBack(); catalog.accept(CatalogIntent.RetryBook); catalog.accept(CatalogIntent.Retry) }, onProfile = { navigate("profile") }, onSignInRequired = { showingReservations = false; auth.accept(AuthIntent.Restore) }, onFavorites = { navigate("favorites") })
                         } else {
-                            CatalogRoute(catalog, librarian = session.user.role == UserRole.LIBRARIAN, onProfile = onProfile, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onStudents = { showingDirectory = true }, onReserve = { reservations.accept(ReservationIntent.OpenCreate(it)); showingReservations = true }, onReservations = { reservations.accept(ReservationIntent.Load(ReservationGroup.ACTIVE)); showingReservations = true }, selectedCover = { uri -> applicationContext.contentResolver.selectedBookCover(uri) }, onRequests = { showingRequests = true }, onFavorites = { showingFavorites = true }, reviewsViewModel = reviews)
+                            CatalogRoute(catalog, librarian = session.user.role == UserRole.LIBRARIAN, onProfile = { navigate("profile") }, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onStudents = { navigate("directory") }, onReserve = { reservations.accept(ReservationIntent.OpenCreate(it)); navigate("reservations") }, onReservations = { reservations.accept(ReservationIntent.Load(ReservationGroup.ACTIVE)); navigate("reservations") }, selectedCover = { uri -> applicationContext.contentResolver.selectedBookCover(uri) }, onRequests = { navigate("requests") }, onFavorites = { navigate("favorites") }, reviewsViewModel = reviews, onCloseBook = { if (bookOpenedFromFavorites) { bookOpenedFromFavorites = false; goBack() } })
                         }
                     }
                 })
