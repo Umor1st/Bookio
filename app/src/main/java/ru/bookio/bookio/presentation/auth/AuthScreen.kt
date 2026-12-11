@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.auth
 
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -17,13 +16,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.tooling.preview.PreviewParameter
-import androidx.compose.ui.tooling.preview.PreviewParameterProvider
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -33,7 +27,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ru.bookio.bookio.R
 import ru.bookio.bookio.domain.model.AuthSession
 import ru.bookio.bookio.domain.model.AccountStatus
@@ -293,37 +286,3 @@ private fun AuthState.visibleError(field: AuthField): String? = if (field in tou
     Button(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth().height(52.dp),
         colors = ButtonDefaults.buttonColors(containerColor = c.primary), shape = RoundedCornerShape(50)) { Text(text) }
 }
-
-@Preview(name = "Вход — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Вход — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun LoginPreview() {
-    AuthScreen(state = AuthState(page = AuthPage.LOGIN), onIntent = {})
-}
-
-@Preview(name = "Регистрация — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Регистрация — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun RegistrationPreview() {
-    AuthScreen(state = AuthState(page = AuthPage.REGISTER), onIntent = {})
-}
-
-private class AuthStatesPreviewProvider : PreviewParameterProvider<AuthState> {
-    override val values = sequenceOf(
-        AuthState(page = AuthPage.LOADING), AuthState(page = AuthPage.WAITING),
-        AuthState(page = AuthPage.REJECTED), AuthState(page = AuthPage.RETRY),
-        AuthState(page = AuthPage.LEGAL),
-        AuthState(page = AuthPage.DOCUMENT, document = LegalDocument.TERMS),
-        AuthState(page = AuthPage.DOCUMENT, document = LegalDocument.CONSENT),
-        AuthState(page = AuthPage.DOCUMENT, document = LegalDocument.PRIVACY),
-        AuthState(page = AuthPage.DELETE_ACCOUNT),
-        AuthState(page = AuthPage.LOGIN, login = "имя", touched = setOf(AuthField.LOGIN)),
-        AuthState(page = AuthPage.LOGIN, error = "Неверные данные. Проверьте логин и пароль."),
-        AuthState(page = AuthPage.LOGIN, busy = true), AuthState(page = AuthPage.REGISTER, busy = true),
-    )
-}
-
-@Preview(name = "Состояния — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Состояния — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun AuthStatesPreview(@PreviewParameter(AuthStatesPreviewProvider::class) state: AuthState) { AuthScreen(state, {}) }
-

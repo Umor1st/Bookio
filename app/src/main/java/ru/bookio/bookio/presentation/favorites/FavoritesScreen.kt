@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.favorites
 
-import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -10,7 +9,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import java.util.UUID
 import ru.bookio.bookio.presentation.catalog.BookCard
@@ -47,7 +45,3 @@ import ru.bookio.bookio.presentation.ui.theme.*
         BookioNavigationBar(c, onCatalog, onProfile, librarian = false, profileSelected = false, onReservations = onReservations, onFavorites = {}, favoritesSelected = true)
     }
 }
-
-@Preview(name = "Избранное — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Избранное — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun FavoritesPreview() { FavoritesScreen(FavoritesState(), {}, {}, {}, {}, {}) }

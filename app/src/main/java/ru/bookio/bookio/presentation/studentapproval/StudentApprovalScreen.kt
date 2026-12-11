@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.studentapproval
 
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,10 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import java.util.UUID
-import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.Student
 import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.*
@@ -102,13 +98,3 @@ fun StudentApprovalScreen(state: StudentApprovalState, onIntent: (StudentApprova
 }
 
 private fun Student.fullName() = listOfNotNull(lastName, firstName, middleName).joinToString(" ")
-
-@Preview(name = "Регистрации — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Регистрации — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun StudentApprovalPreview() {
-    val student = Student(UUID(0, 1), "ivanov.a", "Иванов", "Александр", "Сергеевич", 9, "А", AccountStatus.PENDING, false)
-    StudentApprovalScreen(StudentApprovalState(students = listOf(student), total = 1), {}, {})
-}
-
-@Preview(name = "Нет заявок", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable private fun StudentApprovalEmptyPreview() { StudentApprovalScreen(StudentApprovalState(), {}, {}) }

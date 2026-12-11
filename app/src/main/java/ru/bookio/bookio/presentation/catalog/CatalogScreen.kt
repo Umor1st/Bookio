@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.catalog
 
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,10 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import java.util.UUID
-import ru.bookio.bookio.domain.model.BookStock
 import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.*
@@ -76,12 +73,4 @@ import ru.bookio.bookio.presentation.reservations.IssuedBooksStatus
             if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) BookioNavigationBar(c, onCatalog = {}, onProfile = onProfile, librarian = false, profileSelected = false, onReservations = onReservations, onFavorites = onFavorites)
         }
     }
-}
-
-@Preview(name = "Каталог ученика — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Каталог ученика — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun CatalogPreview() {
-    val books = listOf("Маленький принц" to "Антуан де Сент-Экзюпери", "Мастер и Маргарита" to "Михаил Булгаков")
-        .mapIndexed { index, (title, author) -> BookSummary(UUID(0, index.toLong()), title, listOf(author), emptyList(), null, BookStock(totalCopies = 2), true) }
-    CatalogScreen(CatalogState(books = books).studentState(), {}, {})
 }

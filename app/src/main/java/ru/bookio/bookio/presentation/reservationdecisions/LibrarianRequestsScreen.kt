@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.reservationdecisions
 
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,9 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.tooling.preview.PreviewParameter
-import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import ru.bookio.bookio.domain.model.*
 import ru.bookio.bookio.domain.repository.ReservationError
@@ -126,20 +122,3 @@ private fun studentClass(student: ReservationStudent): String? = when (student) 
 }
 private fun requestStatus(status: ReservationStatus) = when (status) { ReservationStatus.PROCESSING -> "В обработке"; ReservationStatus.APPROVED -> "Одобрено"; ReservationStatus.ISSUED -> "Выдано"; ReservationStatus.OVERDUE -> "Просрочено"; ReservationStatus.REJECTED -> "Отклонено"; ReservationStatus.COMPLETED -> "Завершено" }
 private fun requestError(error: ReservationError) = when (error) { ReservationError.TEMPORARY_FAILURE -> "Нет связи с сервером. Обновите заявку перед повтором."; ReservationError.INVALID_RESERVATION_STATE -> "Состояние заявки изменилось. Обновите данные."; ReservationError.PICKUP_EXPIRED -> "Срок получения истёк. Обновите заявку."; ReservationError.INVALID_SESSION -> "Сессия завершена. Войдите снова."; else -> "Не удалось выполнить действие. Обновите данные и повторите." }
-
-@Preview(name = "Заявки — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Заявки — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun RequestsPreview() { LibrarianRequestsScreen(LibrarianRequestsState(), {}, {}, {}, {}) }
-
-private class CirculationPreviewStates : PreviewParameterProvider<LibrarianRequestsState> {
-    override val values = sequenceOf(ReservationStatus.APPROVED, ReservationStatus.ISSUED, ReservationStatus.OVERDUE, ReservationStatus.COMPLETED).map { status ->
-        val at = kotlin.time.Instant.parse("2026-12-09T10:00:00Z")
-        val book = BookForReservation(java.util.UUID(0, 1), "Маленький принц", listOf("Антуан де Сент-Экзюпери"), null, false)
-        val student = StudentBrief(java.util.UUID(0, 2), "Иванов", "Александр", null, 9, "А")
-        val reservation = Reservation(java.util.UUID(0, 3), book, status, LoanDuration.DAYS_14, at, approvedDurationDays = LoanDuration.DAYS_14, issuedAt = if (status == ReservationStatus.APPROVED) null else at, dueAt = if (status == ReservationStatus.APPROVED) null else at)
-        LibrarianRequestsState(selected = LibrarianReservation(reservation, student), page = RequestPage.DETAIL)
-    }
-}
-@Preview(name = "Выдача и возврат — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Выдача и возврат — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun CirculationPreview(@PreviewParameter(CirculationPreviewStates::class) state: LibrarianRequestsState) { LibrarianRequestsScreen(state, {}, {}, {}, {}) }

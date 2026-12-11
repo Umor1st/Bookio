@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.bookcovers
 
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -19,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -79,13 +77,3 @@ private fun BookCoverScreen(state: BookCoverState, preview: Bitmap?, onBack: () 
         Spacer(Modifier.height(24.dp))
     }
 }
-
-@Preview(name = "Обложка — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Обложка — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun BookCoverPreview() { BookCoverScreen(BookCoverState(), null, {}, {}, {}) }
-
-@Preview(name = "Обложка — ошибка", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable private fun BookCoverErrorPreview() { BookCoverScreen(BookCoverState(selected = true, error = "Нет связи с сервером. Повторите попытку."), null, {}, {}, {}) }
-
-@Preview(name = "Обложка — загрузка", showBackground = true, widthDp = 390, heightDp = 844)
-@Composable private fun BookCoverLoadingPreview() { BookCoverScreen(BookCoverState(selected = true, busy = true), null, {}, {}, {}) }
