@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.studentdirectory
 
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.bookio.bookio.domain.model.*
 import ru.bookio.bookio.domain.repository.StudentError
@@ -135,10 +133,3 @@ import ru.bookio.bookio.presentation.ui.theme.*
 @Composable private fun DirectoryPanel(content: @Composable ColumnScope.() -> Unit) { val c = bookioCatalogColors(); Surface(color = c.surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), content = content) } }
 private fun Student.fullName() = listOfNotNull(lastName, firstName, middleName).joinToString(" ")
 private fun studentError(error: StudentError) = when (error) { StudentError.TEMPORARY_FAILURE -> "Нет связи с сервером. Проверьте подключение и повторите."; StudentError.INVALID_SESSION -> "Сессия завершена. Войдите снова."; StudentError.STUDENT_NOT_FOUND -> "Ученик не найден."; StudentError.INVALID_DATA -> "Проверьте заполнение данных."; else -> "Не удалось выполнить действие. Попробуйте ещё раз." }
-
-@Preview(name = "Ученики — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Ученики — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun DirectoryPreview() {
-    val student = Student(java.util.UUID(0, 1), "ivanov.a", "Иванов", "Александр", "Сергеевич", 9, "А", AccountStatus.ACTIVE, true)
-    StudentDirectoryScreen(StudentDirectoryState(students = listOf(student), pendingCount = 2), {}, {}, {}, {}, {})
-}

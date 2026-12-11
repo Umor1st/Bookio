@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.accountdeletion
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -10,7 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.bookio.bookio.presentation.ui.theme.*
 
@@ -52,10 +50,4 @@ fun AccountDeletionContent(
         Text(if (busy) "Подождите…" else if (outcomeUnknown) "Проверить состояние аккаунта" else "Удалить аккаунт")
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextButton(onClick = onCancel, enabled = !busy) { Text("Отмена", color = c.link) } }
-}
-
-@Preview(name = "Удаление аккаунта — светлая", showBackground = true, widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Удаление аккаунта — тёмная", showBackground = true, widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun AccountDeletionPreview() {
-    Column(Modifier.padding(16.dp)) { AccountDeletionContent("", {}, {}, {}, available = false) }
 }

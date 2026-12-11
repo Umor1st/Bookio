@@ -1,6 +1,5 @@
 package ru.bookio.bookio.presentation.reservations
 
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -14,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import ru.bookio.bookio.presentation.bookcovers.RemoteCoverImage
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.bookio.bookio.domain.model.*
 import ru.bookio.bookio.domain.repository.ReservationError
@@ -236,15 +234,4 @@ private fun reservationError(error: ReservationError): String = when (error) {
     ReservationError.BOOK_NOT_ACCEPTING_RESERVATIONS -> "Бронирование этой книги приостановлено."
     ReservationError.INVALID_SESSION -> "Сессия завершена. Войдите снова."
     else -> "Не удалось выполнить действие. Обновите данные и попробуйте ещё раз."
-}
-
-@Preview(name = "Бронирования — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Бронирования — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun ReservationsPreview() { ReservationScreen(ReservationState(), {}, {}, {}) }
-
-@Preview(name = "Выбор срока — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Выбор срока — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun ReservationCreatePreview() {
-    val book = BookSummary(java.util.UUID(0, 1), "Маленький принц", listOf("Антуан де Сент-Экзюпери"), emptyList(), null, BookStock(totalCopies = 2), true)
-    ReservationScreen(ReservationState(book = book), {}, {}, {})
 }

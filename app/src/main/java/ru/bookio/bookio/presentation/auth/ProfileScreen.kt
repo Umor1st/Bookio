@@ -1,54 +1,27 @@
 package ru.bookio.bookio.presentation.auth
 
-import android.content.res.Configuration
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.ClickableText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.tooling.preview.PreviewParameter
-import androidx.compose.ui.tooling.preview.PreviewParameterProvider
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ru.bookio.bookio.R
 import ru.bookio.bookio.domain.model.AuthSession
 import ru.bookio.bookio.domain.model.UserRole
-import ru.bookio.bookio.presentation.ui.theme.AuthColors
 import ru.bookio.bookio.presentation.ui.theme.BookioColors
 import ru.bookio.bookio.presentation.ui.theme.BookioTextSize
 import ru.bookio.bookio.presentation.ui.theme.BookioFontWeight
 import ru.bookio.bookio.presentation.ui.theme.bookioAuthColors
-import ru.bookio.bookio.presentation.components.BookioFloatingLabel
 import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
 
@@ -105,16 +78,3 @@ internal fun ProfileScreen(session: AuthSession?, busy: Boolean, onIntent: (Auth
         BookioNavigationBar(bookioCatalogColors(), onCatalog = onCatalog, onProfile = {}, librarian = librarian, profileSelected = true, onStudents = onStudents, onReservations = onReservations, onRequests = onRequests, onFavorites = onFavorites)
     }
 }
-
-private class ProfilePreviewProvider : PreviewParameterProvider<AuthSession> {
-    override val values = sequenceOf(UserRole.STUDENT, UserRole.LIBRARIAN).map { role ->
-        AuthSession("preview", kotlin.time.Instant.parse("2030-01-01T00:00:00Z"), ru.bookio.bookio.domain.model.User(
-            "preview", "ivanov.a", "Иванов", "Александр", "Сергеевич", if (role == UserRole.STUDENT) 9 else null,
-            if (role == UserRole.STUDENT) "А" else null, role, ru.bookio.bookio.domain.model.AccountStatus.ACTIVE))
-    }
-}
-
-@Preview(name = "Профили — светлая", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Профили — тёмная", showBackground = true, widthDp = 390, heightDp = 844, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun ProfilesPreview(@PreviewParameter(ProfilePreviewProvider::class) session: AuthSession) { ProfileScreen(session, false, {}, {}) }
-

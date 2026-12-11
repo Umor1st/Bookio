@@ -1,12 +1,10 @@
 package ru.bookio.bookio.presentation.reviews
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.bookio.bookio.domain.model.BookDetail
 import ru.bookio.bookio.domain.model.BookReview
@@ -84,25 +82,4 @@ private fun reviewError(error: ReviewError) = when (error) {
     ReviewError.BOOK_NOT_FOUND -> "Книга недоступна. Обновите карточку."
     ReviewError.INVALID_SESSION -> "Сессия завершена. Войдите снова."
     else -> "Не удалось выполнить действие. Попробуйте ещё раз."
-}
-
-@Preview(name = "Рецензия — светлая", showBackground = true, widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Рецензия — тёмная", showBackground = true, widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun ReviewPreview() {
-    val now = kotlin.time.Instant.parse("2026-01-01T00:00:00Z")
-    val summary = ru.bookio.bookio.domain.model.BookSummary(java.util.UUID(0, 1), "Маленький принц", listOf("Антуан де Сент-Экзюпери"), emptyList(), null, ru.bookio.bookio.domain.model.BookStock(2), true)
-    ReviewsSection(BookDetail(summary, "АСТ", 2022, null, null, null, now, now, canReview = true), ReviewsState(editing = true, rating = 4, text = "Хорошая книга"), {}, true)
-}
-
-@Preview(name = "Отзывы читателей — светлая", showBackground = true, widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Preview(name = "Отзывы читателей — тёмная", showBackground = true, widthDp = 390, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable private fun ReviewCardsPreview() {
-    val now = kotlin.time.Instant.parse("2026-01-01T00:00:00Z")
-    val id = java.util.UUID(0, 1)
-    val summary = ru.bookio.bookio.domain.model.BookSummary(id, "Маленький принц", listOf("Антуан де Сент-Экзюпери"), emptyList(), null, ru.bookio.bookio.domain.model.BookStock(2), true, averageRating = 4.5, reviewCount = 2)
-    val reviews = listOf(
-        BookReview(java.util.UUID(0, 2), "Мария П.", id, 5, "Очень добрая и глубокая история. Хочется перечитать ещё раз.", now, now),
-        BookReview(java.util.UUID(0, 3), "Дмитрий С.", id, 4, "Книга заставляет задуматься о дружбе и ответственности.", now, now),
-    )
-    ReviewsSection(BookDetail(summary, "АСТ", 2022, null, null, null, now, now), ReviewsState(bookId = id, reviews = reviews), {}, false)
 }
