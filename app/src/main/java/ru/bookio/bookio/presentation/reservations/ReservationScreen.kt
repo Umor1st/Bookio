@@ -20,9 +20,12 @@ import ru.bookio.bookio.domain.model.*
 import ru.bookio.bookio.domain.repository.ReservationError
 import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.*
+import ru.bookio.bookio.presentation.reviews.ReviewsEffect
+import ru.bookio.bookio.presentation.reviews.ReviewsIntent
+import ru.bookio.bookio.presentation.reviews.ReviewsViewModel
 
 @Composable
-fun ReservationRoute(viewModel: ReservationViewModel, onBack: () -> Unit, onProfile: () -> Unit, onSignInRequired: () -> Unit, onFavorites: (() -> Unit)? = null) {
+fun ReservationRoute(viewModel: ReservationViewModel, onBack: () -> Unit, onProfile: () -> Unit, onSignInRequired: () -> Unit, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null, onCatalog: () -> Unit = onBack) {
     val state by viewModel.state.collectAsState()
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { when (it) {
@@ -30,11 +33,26 @@ fun ReservationRoute(viewModel: ReservationViewModel, onBack: () -> Unit, onProf
             ReservationEffect.SignInRequired -> onSignInRequired()
         } }
     }
-    ReservationScreen(state, viewModel::accept, onBack, onProfile, onFavorites)
+    val reviewsState = reviewsViewModel?.state?.collectAsState()?.value
+    LaunchedEffect(reviewsViewModel) {
+        reviewsViewModel?.effects?.collect { effect -> when (effect) {
+            ReviewsEffect.SignInRequired -> onSignInRequired()
+            is ReviewsEffect.Updated -> viewModel.accept(ReservationIntent.Load(viewModel.state.value.group))
+            is ReviewsEffect.RefreshBook -> Unit
+        } }
+    }
+    if (reviewsState?.confirmingDelete == true) {
+        AlertDialog(onDismissRequest = { reviewsViewModel?.accept(ReviewsIntent.CancelDelete) },
+            title = { Text("Удалить рецензию?") },
+            text = { Column { Text("Ваша оценка и текст будут удалены."); if (reviewsState.actionError != null) Text("Не удалось удалить рецензию. Попробуйте ещё раз.", color = BookioColors.error) } },
+            confirmButton = { TextButton(onClick = { reviewsViewModel?.accept(ReviewsIntent.Delete) }, enabled = !reviewsState.busy) { Text(if (reviewsState.busy) "Удаляем…" else "Удалить") } },
+            dismissButton = { TextButton(onClick = { reviewsViewModel?.accept(ReviewsIntent.CancelDelete) }, enabled = !reviewsState.busy) { Text("Отмена") } })
+    }
+    ReservationScreen(state, viewModel::accept, onBack, onProfile, onFavorites, reviewsViewModel?.let { vm -> { id -> vm.accept(ReviewsIntent.OpenBook(id)); vm.accept(ReviewsIntent.AskDelete) } }, onCatalog)
 }
 
 @Composable
-fun ReservationScreen(state: ReservationState, onIntent: (ReservationIntent) -> Unit, onBack: () -> Unit, onProfile: () -> Unit, onFavorites: (() -> Unit)? = null) {
+fun ReservationScreen(state: ReservationState, onIntent: (ReservationIntent) -> Unit, onBack: () -> Unit, onProfile: () -> Unit, onFavorites: (() -> Unit)? = null, onDeleteArchivedReview: ((java.util.UUID) -> Unit)? = null, onCatalog: () -> Unit = onBack) {
     val c = bookioCatalogColors()
     val back = {
         when {
@@ -104,6 +122,7 @@ fun ReservationScreen(state: ReservationState, onIntent: (ReservationIntent) -> 
                     reservation.issuedAt?.let { Text("Выдана: ${reservationDate(it)}", color = c.muted) }
                     reservation.dueAt?.let { Text("Вернуть до: ${reservationDate(it)}", color = if (reservation.status == ReservationStatus.OVERDUE) BookioColors.error else c.muted) }
                     reservation.closedAt?.let { Text("Завершена: ${reservationDate(it)}", color = c.muted) }
+                    reservation.closeReason?.let { Text(closeReasonText(it), color = c.muted) }
                     if (reservation.status == ReservationStatus.OVERDUE) Text("Верните просроченную книгу в библиотеку.", color = BookioColors.error)
                     reservation.rejectionReason?.let { Text("Причина: $it", color = c.muted) }
                     if (state.confirmingCancel) { Spacer(Modifier.height(12.dp)); Text("После отмены резерв будет освобождён.", color = c.muted) }
@@ -138,8 +157,13 @@ fun ReservationScreen(state: ReservationState, onIntent: (ReservationIntent) -> 
                                 Column(Modifier.padding(14.dp)) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("Заявка от ${item.reservation.createdAt.toString().take(10)}", color = c.muted, fontSize = BookioTextSize.helper)
-                                        Surface(color = c.primary.copy(alpha = .35f), shape = RoundedCornerShape(6.dp)) {
-                                            Text(statusTitle(item.reservation.status), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = c.accent, fontSize = BookioTextSize.helper)
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Surface(color = c.primary.copy(alpha = .35f), shape = RoundedCornerShape(6.dp)) {
+                                                Text(statusTitle(item.reservation.status), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = c.accent, fontSize = BookioTextSize.helper)
+                                            }
+                                            if (item.reservation.status == ReservationStatus.COMPLETED) item.reservation.closeReason?.let {
+                                                Text(closeReasonText(it), color = c.muted, fontSize = BookioTextSize.helper)
+                                            }
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -161,6 +185,9 @@ fun ReservationScreen(state: ReservationState, onIntent: (ReservationIntent) -> 
                                             }, color = c.accent, fontSize = BookioTextSize.helper)
                                         }
                                     }
+                                    if (item.reservation.book.archived && item.hasMyReview && onDeleteArchivedReview != null) {
+                                        TextButton(onClick = { onDeleteArchivedReview(item.reservation.bookId) }) { Text("Удалить мою рецензию", color = c.accent) }
+                                    }
                                 }
                             }
                         }
@@ -170,7 +197,7 @@ fun ReservationScreen(state: ReservationState, onIntent: (ReservationIntent) -> 
             }
         }
         BookioNavigationBar(c,
-            onCatalog = { onIntent(ReservationIntent.CloseCreate); onIntent(ReservationIntent.CloseDetails); onBack() },
+            onCatalog = { onIntent(ReservationIntent.CloseCreate); onIntent(ReservationIntent.CloseDetails); onCatalog() },
             onProfile = { onIntent(ReservationIntent.CloseCreate); onIntent(ReservationIntent.CloseDetails); onProfile() },
             librarian = false, profileSelected = false,
             onReservations = {
@@ -179,6 +206,13 @@ fun ReservationScreen(state: ReservationState, onIntent: (ReservationIntent) -> 
                 onIntent(ReservationIntent.Load(ReservationGroup.ACTIVE))
             }, reservationsSelected = true, enabled = !state.submitting && !state.actionBusy, onFavorites = onFavorites?.let { navigate -> { onIntent(ReservationIntent.CloseCreate); onIntent(ReservationIntent.CloseDetails); navigate() } })
     }
+}
+
+internal fun closeReasonText(reason: CloseReason): String = when (reason) {
+    CloseReason.RETURNED -> "Книга возвращена"
+    CloseReason.CANCELLED_BY_STUDENT -> "Отменено учеником"
+    CloseReason.CANCELLED_BY_LIBRARIAN -> "Отменено библиотекарем"
+    CloseReason.PICKUP_EXPIRED -> "Истёк срок получения"
 }
 
 @Composable private fun ReservationPanel(minHeight: Int = 0, content: @Composable ColumnScope.() -> Unit) {

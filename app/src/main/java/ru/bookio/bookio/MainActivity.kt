@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 var showingReservations by rememberSaveable { mutableStateOf(false) }
                 var showingRequests by rememberSaveable { mutableStateOf(false) }
                 var bookOpenedFromFavorites by rememberSaveable { mutableStateOf(false) }
+                var resetCatalog by rememberSaveable { mutableStateOf(false) }
                 val profileState = rememberSaveable { mutableStateOf(false) }
                 var history by rememberSaveable { mutableStateOf("") }
                 fun currentScreen(): String = when {
@@ -91,7 +93,7 @@ class MainActivity : ComponentActivity() {
                     history = history.substringBeforeLast(',', "")
                     showScreen(previous)
                 }
-                AuthRoute(auth, onAuthenticated = { showingApprovals = false; showingDirectory = false; showingReservations = false; showingRequests = false; showingFavorites = false; history = ""; profileState.value = false }, onStudents = { navigate("directory") }, onReservations = { navigate("reservations") }, onFavorites = { navigate("favorites") }, onRequests = { navigate("requests") }, profileState = profileState, onProfileBack = { goBack() }, activeContent = { session, onProfile ->
+                AuthRoute(auth, onAuthenticated = { showingApprovals = false; showingDirectory = false; showingReservations = false; showingRequests = false; showingFavorites = false; history = ""; profileState.value = false }, onStudents = { navigate("directory") }, onReservations = { navigate("reservations") }, onFavorites = { navigate("favorites") }, onRequests = { navigate("requests") }, profileState = profileState, onProfileBack = { goBack() }, onCatalog = { resetCatalog = true; bookOpenedFromFavorites = false; navigate("catalog") }, activeContent = { session, onProfile ->
                     run {
                         BackHandler(enabled = history.isNotEmpty()) { goBack() }
                         val catalogDependencies = AndroidAuthDependencies.getCatalog(applicationContext)
@@ -102,6 +104,12 @@ class MainActivity : ComponentActivity() {
                                 return CatalogViewModel(catalogDependencies.listBooks, catalogDependencies.getBook, catalogDependencies.listGenres, catalogDependencies.createBook, catalogDependencies.updateBook, catalogDependencies.archiveBook, catalogDependencies.restoreBook, AndroidAuthDependencies.getUploadBookCover(applicationContext), AndroidAuthDependencies.getFavorites(applicationContext).addFavorite, AndroidAuthDependencies.getFavorites(applicationContext).removeFavorite) as T
                             }
                         }).get("catalog-${session.user.id}", CatalogViewModel::class.java)
+                        if (resetCatalog) {
+                            LaunchedEffect(Unit) {
+                                catalog.accept(CatalogIntent.CloseBook)
+                                resetCatalog = false
+                            }
+                        }
                         val reviewDependencies = AndroidAuthDependencies.getReviews(applicationContext)
                         val reviews = ViewModelProvider(this, object : ViewModelProvider.Factory {
                             @Suppress("UNCHECKED_CAST")
@@ -119,6 +127,13 @@ class MainActivity : ComponentActivity() {
                                 return ReservationViewModel(reservationDependencies.createReservation, reservationDependencies.listMyReservations, decisions.cancelReservation, reservationDependencies.getReservation) as T
                             }
                         }).get("reservations-${session.user.id}", ReservationViewModel::class.java)
+                        val issuedBooks by reservations.issuedBooks.collectAsState()
+                        val requestedBooks by reservations.requestedBooks.collectAsState()
+                        val issuedBooksStatus by reservations.issuedBooksStatus.collectAsState()
+                        val catalogState by catalog.state.collectAsState()
+                        LaunchedEffect(showingReservations, showingFavorites, profileState.value, catalogState.detailOpen, catalogState.detail?.summary?.id) {
+                            if (session.user.role == UserRole.STUDENT && !showingReservations && !showingFavorites && !profileState.value) reservations.refreshIssuedBooks()
+                        }
                         LaunchedEffect(showingReservations) {
                             if (showingReservations && reservations.state.value.book == null) reservations.accept(ReservationIntent.Load(ReservationGroup.ACTIVE))
                         }
@@ -161,11 +176,11 @@ class MainActivity : ComponentActivity() {
                                     return FavoritesViewModel(favoritesDependencies.listFavorites) as T
                                 }
                             }).get("favorites-${session.user.id}", FavoritesViewModel::class.java)
-                            FavoritesRoute(favorites, onCatalog = { navigate("catalog"); catalog.accept(CatalogIntent.CloseBook) }, onProfile = { navigate("profile") }, onReservations = { navigate("reservations") }, onBook = { id -> navigate("catalog"); bookOpenedFromFavorites = true; catalog.accept(CatalogIntent.OpenBook(id)) }, onSignInRequired = { showingFavorites = false; auth.accept(AuthIntent.Restore) })
+                            FavoritesRoute(favorites, onCatalog = { bookOpenedFromFavorites = false; navigate("catalog"); catalog.accept(CatalogIntent.CloseBook) }, onProfile = { navigate("profile") }, onReservations = { navigate("reservations") }, onBook = { id -> navigate("catalog"); bookOpenedFromFavorites = true; catalog.accept(CatalogIntent.OpenBook(id)) }, onSignInRequired = { showingFavorites = false; auth.accept(AuthIntent.Restore) })
                         } else if (session.user.role == UserRole.STUDENT && showingReservations) {
-                            ReservationRoute(reservations, onBack = { goBack(); catalog.accept(CatalogIntent.RetryBook); catalog.accept(CatalogIntent.Retry) }, onProfile = { navigate("profile") }, onSignInRequired = { showingReservations = false; auth.accept(AuthIntent.Restore) }, onFavorites = { navigate("favorites") })
+                            ReservationRoute(reservations, onBack = { goBack(); catalog.accept(CatalogIntent.RetryBook); catalog.accept(CatalogIntent.Retry) }, onProfile = { navigate("profile") }, onSignInRequired = { showingReservations = false; auth.accept(AuthIntent.Restore) }, onFavorites = { navigate("favorites") }, reviewsViewModel = reviews, onCatalog = { bookOpenedFromFavorites = false; catalog.accept(CatalogIntent.CloseBook); navigate("catalog") })
                         } else {
-                            CatalogRoute(catalog, librarian = session.user.role == UserRole.LIBRARIAN, onProfile = { navigate("profile") }, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onStudents = { navigate("directory") }, onReserve = { reservations.accept(ReservationIntent.OpenCreate(it)); navigate("reservations") }, onReservations = { reservations.accept(ReservationIntent.Load(ReservationGroup.ACTIVE)); navigate("reservations") }, selectedCover = { uri -> applicationContext.contentResolver.selectedBookCover(uri) }, onRequests = { navigate("requests") }, onFavorites = { navigate("favorites") }, reviewsViewModel = reviews, onCloseBook = { if (bookOpenedFromFavorites) { bookOpenedFromFavorites = false; goBack() } })
+                            CatalogRoute(catalog, librarian = session.user.role == UserRole.LIBRARIAN, onProfile = { navigate("profile") }, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onStudents = { navigate("directory") }, onReserve = { reservations.accept(ReservationIntent.OpenCreate(it)); navigate("reservations") }, onReservations = { reservations.accept(ReservationIntent.Load(ReservationGroup.ACTIVE)); navigate("reservations") }, selectedCover = { uri -> applicationContext.contentResolver.selectedBookCover(uri) }, onRequests = { navigate("requests") }, onFavorites = { navigate("favorites") }, reviewsViewModel = reviews, onCloseBook = { if (bookOpenedFromFavorites) { bookOpenedFromFavorites = false; goBack() } }, issuedBookIds = issuedBooks, requestedBookIds = requestedBooks, onCatalogTab = { bookOpenedFromFavorites = false; catalog.accept(CatalogIntent.CloseBook) }, issuedBooksStatus = issuedBooksStatus, onRetryIssuedBooks = reservations::refreshIssuedBooks)
                         }
                     }
                 })

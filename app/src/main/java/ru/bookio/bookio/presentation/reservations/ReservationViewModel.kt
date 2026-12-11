@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import ru.bookio.bookio.domain.model.*
 import ru.bookio.bookio.domain.repository.*
 import ru.bookio.bookio.domain.usecase.CreateReservation
@@ -55,6 +57,43 @@ class ReservationViewModel(private val create: CreateReservation, private val li
     val state = mutableState.asStateFlow()
     private val effectChannel = Channel<ReservationEffect>(Channel.BUFFERED)
     val effects = effectChannel.receiveAsFlow()
+    private val mutableIssuedBooks = MutableStateFlow<Set<UUID>>(emptySet())
+    val issuedBooks = mutableIssuedBooks.asStateFlow()
+    private val mutableRequestedBooks = MutableStateFlow<Set<UUID>>(emptySet())
+    val requestedBooks = mutableRequestedBooks.asStateFlow()
+    private val mutableIssuedBooksStatus = MutableStateFlow<IssuedBooksStatus>(IssuedBooksStatus.Loading)
+    val issuedBooksStatus = mutableIssuedBooksStatus.asStateFlow()
+    private var issuedBooksJob: Job? = null
+    private var successMessageJob: Job? = null
+
+    fun refreshIssuedBooks() {
+        issuedBooksJob?.cancel()
+        mutableIssuedBooksStatus.value = IssuedBooksStatus.Loading
+        issuedBooksJob = viewModelScope.launch {
+            var offset = 0
+            val issued = mutableSetOf<UUID>()
+            val requested = mutableSetOf<UUID>()
+            while (true) {
+                when (val result = list(MyReservationsQuery(group = ReservationGroup.ACTIVE, offset = offset))) {
+                    is ReservationResult.Failure -> {
+                        mutableIssuedBooksStatus.value = IssuedBooksStatus.Error
+                        if (result.error == ReservationError.INVALID_SESSION) effectChannel.send(ReservationEffect.SignInRequired)
+                        return@launch
+                    }
+                    is ReservationResult.Success -> {
+                        val page = result.value
+                        issued += page.items.filter { it.reservation.status == ReservationStatus.ISSUED || it.reservation.status == ReservationStatus.OVERDUE }.map { it.reservation.bookId }
+                        requested += page.items.filter { it.reservation.status == ReservationStatus.PROCESSING || it.reservation.status == ReservationStatus.APPROVED }.map { it.reservation.bookId }
+                        offset += page.items.size
+                        if (page.items.isEmpty() || offset >= page.total) break
+                    }
+                }
+            }
+            mutableIssuedBooks.value = issued
+            mutableRequestedBooks.value = requested
+            mutableIssuedBooksStatus.value = IssuedBooksStatus.Ready
+        }
+    }
 
     fun accept(intent: ReservationIntent) {
         when (intent) {
@@ -113,7 +152,12 @@ class ReservationViewModel(private val create: CreateReservation, private val li
         viewModelScope.launch {
             when (val result = create(CreateReservationParams(book.id, s.duration))) {
                 is ReservationResult.Success -> {
+                    successMessageJob?.cancel()
                     mutableState.update { it.copy(submitting = false, created = result.value, book = null) }
+                    successMessageJob = viewModelScope.launch {
+                        delay(30_000)
+                        mutableState.update { it.copy(created = null) }
+                    }
                     effectChannel.send(ReservationEffect.Created)
                 }
                 is ReservationResult.Failure -> {
@@ -142,3 +186,5 @@ class ReservationViewModel(private val create: CreateReservation, private val li
         }
     }
 }
+
+enum class IssuedBooksStatus { Loading, Ready, Error }
