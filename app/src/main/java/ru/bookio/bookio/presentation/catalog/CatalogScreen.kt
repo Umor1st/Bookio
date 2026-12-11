@@ -22,8 +22,9 @@ import ru.bookio.bookio.presentation.ui.theme.*
 import android.net.Uri
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.presentation.reviews.*
+import ru.bookio.bookio.presentation.reservations.IssuedBooksStatus
 
-@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null, onCloseBook: (() -> Unit)? = null) {
+@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null, onCloseBook: (() -> Unit)? = null, issuedBookIds: Set<UUID> = emptySet(), requestedBookIds: Set<UUID> = emptySet(), onCatalogTab: (() -> Unit)? = null, issuedBooksStatus: IssuedBooksStatus = IssuedBooksStatus.Ready, onRetryIssuedBooks: () -> Unit = {}) {
     val state by viewModel.state.collectAsState()
     LaunchedEffect(viewModel) { viewModel.accept(CatalogIntent.Retry) }
     LaunchedEffect(viewModel) { viewModel.effects.collect { if (it is CatalogEffect.SignInRequired) onSignInRequired() } }
@@ -43,10 +44,10 @@ import ru.bookio.bookio.presentation.reviews.*
     else CatalogScreen(state.studentState(), { intent ->
         viewModel.accept(intent)
         if (intent == CatalogIntent.CloseBook && state.detailOpen) onCloseBook?.invoke()
-    }, onProfile, onReserve, onReservations, onFavorites, reviews)
+    }, onProfile, onReserve, onReservations, onFavorites, reviews, issuedBookIds, requestedBookIds, onCatalogTab, issuedBooksStatus, onRetryIssuedBooks)
 }
 
-@Composable fun CatalogScreen(state: StudentCatalogState, onIntent: (CatalogIntent) -> Unit, onProfile: () -> Unit, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviews: @Composable (ru.bookio.bookio.domain.model.BookDetail) -> Unit = {}) {
+@Composable fun CatalogScreen(state: StudentCatalogState, onIntent: (CatalogIntent) -> Unit, onProfile: () -> Unit, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviews: @Composable (ru.bookio.bookio.domain.model.BookDetail) -> Unit = {}, issuedBookIds: Set<UUID> = emptySet(), requestedBookIds: Set<UUID> = emptySet(), onCatalogTab: (() -> Unit)? = null, issuedBooksStatus: IssuedBooksStatus = IssuedBooksStatus.Ready, onRetryIssuedBooks: () -> Unit = {}) {
     val c = bookioCatalogColors()
     BackHandler(enabled = state.details.open) { onIntent(CatalogIntent.CloseBook) }
     CatalogFilters(state.browse, c, onIntent)
@@ -56,12 +57,15 @@ import ru.bookio.bookio.presentation.reviews.*
             BookDetailsScreen(state.details, c, onIntent, showFavorite = true, reviews = reviews,
                 details = { book -> Surface(color = c.insetSurface, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) { Text("★ ${book.summary.averageRating ?: "—"}   ·   ${if (book.summary.stock.availableCopies > 0) "В наличии: ${book.summary.stock.availableCopies}" else "Нет свободных экземпляров"}", Modifier.padding(10.dp), color = c.accent) } },
                 actions = { book ->
-                    Button(onClick = { onReserve?.invoke(book.summary) }, enabled = onReserve != null && book.summary.acceptingReservations && book.summary.stock.availableCopies > 0, modifier = Modifier.fillMaxWidth()) { Text(if (!book.summary.acceptingReservations || book.summary.stock.availableCopies <= 0) "Недоступно" else "Забронировать") }
+                    val alreadyIssued = book.summary.id in issuedBookIds
+                    val alreadyRequested = book.summary.id in requestedBookIds
+                    Button(onClick = { onReserve?.invoke(book.summary) }, enabled = issuedBooksStatus == IssuedBooksStatus.Ready && onReserve != null && !alreadyIssued && !alreadyRequested && book.summary.acceptingReservations && book.summary.stock.availableCopies > 0, modifier = Modifier.fillMaxWidth()) { Text(when { issuedBooksStatus == IssuedBooksStatus.Loading -> "Проверяем выдачи…"; issuedBooksStatus == IssuedBooksStatus.Error -> "Не удалось проверить выдачи"; alreadyIssued -> "Уже выдана"; alreadyRequested -> "Уже создана заявка"; !book.summary.acceptingReservations || book.summary.stock.availableCopies <= 0 -> "Недоступно"; else -> "Забронировать" }) }
+                    if (issuedBooksStatus == IssuedBooksStatus.Error) androidx.compose.material3.TextButton(onClick = onRetryIssuedBooks) { Text("Повторить проверку") }
                     Spacer(Modifier.height(8.dp))
-                    if (!book.summary.acceptingReservations || book.summary.stock.availableCopies <= 0) Text(if (!book.summary.acceptingReservations) "Бронирование приостановлено библиотекарем" else "Нет свободных экземпляров книги", color = c.muted, fontSize = BookioTextSize.helper)
+                    if (!alreadyIssued && !alreadyRequested && (!book.summary.acceptingReservations || book.summary.stock.availableCopies <= 0)) Text(if (!book.summary.acceptingReservations) "Бронирование приостановлено библиотекарем" else "Нет свободных экземпляров книги", color = c.muted, fontSize = BookioTextSize.helper)
                 })
             }
-            BookioNavigationBar(c, onCatalog = { onIntent(CatalogIntent.CloseBook) }, onProfile = onProfile, librarian = false, profileSelected = false, onReservations = onReservations, onFavorites = onFavorites)
+            BookioNavigationBar(c, onCatalog = { if (onCatalogTab != null) onCatalogTab() else onIntent(CatalogIntent.CloseBook) }, onProfile = onProfile, librarian = false, profileSelected = false, onReservations = onReservations, onFavorites = onFavorites)
         } else {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Каталог", Modifier.weight(1f), color = c.text, fontSize = BookioTextSize.screenTitle, fontWeight = BookioFontWeight.bold)

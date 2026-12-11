@@ -53,7 +53,7 @@ import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
 
 @Composable
-internal fun ProfileScreen(session: AuthSession?, busy: Boolean, onIntent: (AuthIntent) -> Unit, onBack: () -> Unit, onStudents: (() -> Unit)? = null, onReservations: (() -> Unit)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null) {
+internal fun ProfileScreen(session: AuthSession?, busy: Boolean, onIntent: (AuthIntent) -> Unit, onBack: () -> Unit, onStudents: (() -> Unit)? = null, onReservations: (() -> Unit)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, onCatalog: () -> Unit = onBack) {
     val c = bookioAuthColors()
     val user = session?.user ?: return
     val librarian = user.role == UserRole.LIBRARIAN
@@ -102,7 +102,7 @@ internal fun ProfileScreen(session: AuthSession?, busy: Boolean, onIntent: (Auth
             else TextButton(onClick = { onIntent(AuthIntent.Logout) }, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Выйти из аккаунта", color = BookioColors.error) }
             Spacer(Modifier.height(12.dp))
         }
-        BookioNavigationBar(bookioCatalogColors(), onCatalog = onBack, onProfile = {}, librarian = librarian, profileSelected = true, onStudents = onStudents, onReservations = onReservations, onRequests = onRequests, onFavorites = onFavorites)
+        BookioNavigationBar(bookioCatalogColors(), onCatalog = onCatalog, onProfile = {}, librarian = librarian, profileSelected = true, onStudents = onStudents, onReservations = onReservations, onRequests = onRequests, onFavorites = onFavorites)
     }
 }
 
