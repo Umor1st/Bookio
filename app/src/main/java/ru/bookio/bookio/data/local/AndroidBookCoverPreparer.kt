@@ -56,7 +56,6 @@ internal object AndroidBookCoverPreparer {
                     if (scaled !== bitmap) bitmap.recycle()
                     bitmap = scaled
 
-
                     val oriented = if (transform.isIdentity) bitmap else Bitmap.createBitmap(
                         bitmap, 0, 0, bitmap.width, bitmap.height, transform, true,
                     )

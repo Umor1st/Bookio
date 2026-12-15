@@ -10,12 +10,10 @@ val MaterialLightPrimary = Color(0xFF6650A4)
 val MaterialLightSecondary = Color(0xFF625B71)
 val MaterialLightTertiary = Color(0xFF7D5260)
 
-
 data class AuthColors(
     val background: Color, val surface: Color, val text: Color, val muted: Color,
     val primary: Color, val link: Color, val fieldSurface: Color, val focusedLabel: Color,
 )
-
 
 data class CatalogColors(
     val background: Color, val surface: Color, val text: Color, val muted: Color,

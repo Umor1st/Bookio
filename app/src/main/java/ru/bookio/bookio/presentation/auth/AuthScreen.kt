@@ -41,7 +41,6 @@ import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
 import ru.bookio.bookio.presentation.accountdeletion.AccountDeletionContent
 
-
 @Composable
 fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, activeContent: @Composable ((AuthSession, () -> Unit) -> Unit)? = null, onStudents: (() -> Unit)? = null, onReservations: (() -> Unit)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, profileState: MutableState<Boolean>? = null, onProfileBack: (() -> Unit)? = null, onCatalog: (() -> Unit)? = null) {
     val state by viewModel.state.collectAsState()
@@ -72,7 +71,6 @@ fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, 
         } else AuthScreen(state, viewModel::accept)
     }
 }
-
 
 @Composable
 fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {

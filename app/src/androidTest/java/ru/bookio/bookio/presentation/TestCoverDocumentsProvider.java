@@ -14,7 +14,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Objects;
 
-
 public final class TestCoverDocumentsProvider extends DocumentsProvider {
     private static final String ROOT_ID = "test-covers";
     public static final String ROOT_TITLE = "Bookio Test Covers";

@@ -33,8 +33,6 @@ data class StudentProfilePatch(
 
 sealed interface MiddleNamePatch {
     data object Unchanged : MiddleNamePatch
-
-
     data class Set(val value: String?) : MiddleNamePatch
 }
 

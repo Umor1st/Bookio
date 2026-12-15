@@ -3,7 +3,6 @@ package ru.bookio.bookio.domain.repository
 import java.io.InputStream
 import java.util.UUID
 
-
 fun interface SelectedBookCover {
     fun openStream(): InputStream
 }

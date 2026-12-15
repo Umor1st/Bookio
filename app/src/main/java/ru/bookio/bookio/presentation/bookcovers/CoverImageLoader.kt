@@ -14,7 +14,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-
 internal object CoverImageLoader {
     private const val MAX_BYTES = 4 * 1024 * 1024
     private const val MAX_SIDE = 800

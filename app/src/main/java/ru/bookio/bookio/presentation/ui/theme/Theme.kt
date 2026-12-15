@@ -10,7 +10,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
-
 @Composable
 fun bookioAuthColors(): AuthColors = if (isSystemInDarkTheme()) BookioColors.darkAuth else BookioColors.lightAuth
 

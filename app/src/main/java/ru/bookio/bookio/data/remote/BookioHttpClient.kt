@@ -24,7 +24,6 @@ internal fun createBookioHttpClient(): HttpClient = HttpClient(OkHttp) {
                     return@addInterceptor chain.proceed(request)
                 }
 
-
                 val oneShotBody = object : RequestBody() {
                     override fun contentType() = body.contentType()
                     override fun contentLength() = body.contentLength()

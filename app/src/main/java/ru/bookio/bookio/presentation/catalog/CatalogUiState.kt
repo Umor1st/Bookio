@@ -6,7 +6,6 @@ import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.model.Genre
 import ru.bookio.bookio.domain.repository.BookSort
 
-
 data class CatalogBrowseState(
     val books: List<BookSummary>, val genres: List<Genre>, val search: String,
     val author: String, val publisher: String, val year: String, val selectedGenres: Set<UUID>,

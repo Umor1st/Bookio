@@ -42,7 +42,6 @@ sealed interface BookChange<out T> {
     data class Set<T>(val value: T) : BookChange<T>
 }
 
-
 data class UpdateBookParams(
     val title: BookChange<String> = BookChange.Unchanged,
     val authors: BookChange<List<String>> = BookChange.Unchanged,

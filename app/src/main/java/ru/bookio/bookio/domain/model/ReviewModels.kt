@@ -21,7 +21,6 @@ enum class ReviewRating(val stars: Int) {
     FIVE(5),
 }
 
-
 data class ReviewWriteResult(
     val myReview: BookReview?,
     val averageRating: Double?,

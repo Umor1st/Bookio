@@ -48,12 +48,9 @@ interface AuthRepository {
     suspend fun login(params: LoginParams): AuthResult
     fun currentSession(): AuthSession?
 
-
     suspend fun restoreSession(): RestoreSessionResult
 
-
     suspend fun logout(): LogoutResult
-
 
     suspend fun deleteOwnAccount(password: String): DeleteOwnAccountResult
 }
