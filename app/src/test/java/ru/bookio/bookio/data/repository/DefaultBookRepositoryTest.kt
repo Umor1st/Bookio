@@ -409,7 +409,7 @@ class DefaultBookRepositoryTest {
             assertEquals("Title", parameters["search"])
             assertEquals("3", parameters["limit"])
             assertEquals(offset.toString(), parameters["offset"])
-            // Данные перемешаны, чтобы тест заметил повторную сортировку по рейтингу.
+
             val items = listOf(
                 summaryJson(rating = 4.2, reviewCount = 5),
                 summaryJson(id = unratedId),

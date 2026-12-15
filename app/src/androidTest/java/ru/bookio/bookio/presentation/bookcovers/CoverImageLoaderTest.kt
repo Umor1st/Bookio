@@ -1,6 +1,7 @@
 package ru.bookio.bookio.presentation.bookcovers
 
 import android.graphics.Bitmap
+import android.security.NetworkSecurityPolicy
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
@@ -8,6 +9,7 @@ import java.net.ServerSocket
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -19,6 +21,10 @@ class CoverImageLoaderTest {
     }
 
     @Test fun downloadsImageAndReusesUrlCache() = runBlocking {
+        assumeTrue(
+            "The local HTTP fixture requires cleartext loopback traffic",
+            NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted("127.0.0.1"),
+        )
         val bytes = png()
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val url = "http://127.0.0.1:${server.localPort}/cover.png"

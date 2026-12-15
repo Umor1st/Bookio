@@ -30,7 +30,7 @@ internal class DefaultAuthRepository(
     private val clock: Clock = Clock.System,
 ) : AuthRepository {
     private val mutex = Mutex()
-    // Восстановление учитывает любую замену сессии. Результат входа теряет силу при выходе.
+
     private var sessionRevision = 0L
     private var logoutRevision = 0L
     private val mutableSession = MutableStateFlow<AuthSession?>(null)
@@ -83,7 +83,7 @@ internal class DefaultAuthRepository(
                 try {
                     forgetSession()
                 } catch (_: IOException) {
-                    // Состояние уже очищено. При восстановлении /auth/me отклонит отозванный токен.
+
                 }
             }
         }
@@ -151,7 +151,7 @@ internal class DefaultAuthRepository(
             }
 
             return mutex.withLock {
-                // Запоздалый ответ /auth/me относится к прежней сессии.
+
                 if (revision != sessionRevision) {
                     return@withLock currentRestoreResult()
                 }
@@ -207,7 +207,7 @@ internal class DefaultAuthRepository(
                 try {
                     remote.logout(token)
                 } catch (_: RemoteApiFailure) {
-                    // Сбой отзыва токена на сервере не отменяет локальный выход.
+
                 }
             }
         }

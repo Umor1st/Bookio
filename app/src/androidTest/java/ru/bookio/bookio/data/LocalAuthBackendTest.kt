@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.time.Clock
@@ -22,9 +23,9 @@ import ru.bookio.bookio.domain.repository.RestoreSessionResult
 class LocalAuthBackendTest {
     @Test
     fun registersRestoresAndLogsOutAgainstLocalBackend() = runBlocking {
-        assertTrue(
+        assumeTrue(
             "This test requires Debug and the local Backend through adb reverse",
-            BuildConfig.DEBUG && BuildConfig.API_ORIGIN == "http://127.0.0.1:8080",
+            BuildConfig.BUILD_TYPE == "debug" && BuildConfig.API_ORIGIN == "http://127.0.0.1:8080",
         )
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val auth = AndroidAuthDependencies.get(context)

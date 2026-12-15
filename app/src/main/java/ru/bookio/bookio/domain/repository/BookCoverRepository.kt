@@ -3,13 +3,13 @@ package ru.bookio.bookio.domain.repository
 import java.io.InputStream
 import java.util.UUID
 
-/** Для каждого чтения открывается новый поток. Его закрывает вызывающая сторона. */
+
 fun interface SelectedBookCover {
     fun openStream(): InputStream
 }
 
 sealed interface BookCoverUploadResult {
-    /** После загрузки новый URL обложки доступен через GetBook. */
+
     data object Success : BookCoverUploadResult
 
     sealed interface Failure : BookCoverUploadResult

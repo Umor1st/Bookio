@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-/** Публичные обложки по URL, без токена и без изменения данных книги. */
+
 internal object CoverImageLoader {
     private const val MAX_BYTES = 4 * 1024 * 1024
     private const val MAX_SIDE = 800

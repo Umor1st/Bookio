@@ -41,7 +41,7 @@ import ru.bookio.bookio.presentation.components.BookioNavigationBar
 import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
 import ru.bookio.bookio.presentation.accountdeletion.AccountDeletionContent
 
-/** The caller owns the ViewModel and handles the transition to the appropriate role graph. */
+
 @Composable
 fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, activeContent: @Composable ((AuthSession, () -> Unit) -> Unit)? = null, onStudents: (() -> Unit)? = null, onReservations: (() -> Unit)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, profileState: MutableState<Boolean>? = null, onProfileBack: (() -> Unit)? = null, onCatalog: (() -> Unit)? = null) {
     val state by viewModel.state.collectAsState()
