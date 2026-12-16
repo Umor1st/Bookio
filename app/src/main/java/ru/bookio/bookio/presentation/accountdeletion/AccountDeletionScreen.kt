@@ -12,7 +12,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ru.bookio.bookio.presentation.ui.theme.*
 
-/** Содержимое экрана подготовлено к подключению операции удаления через domain. */
 @Composable
 fun AccountDeletionContent(
     password: String,

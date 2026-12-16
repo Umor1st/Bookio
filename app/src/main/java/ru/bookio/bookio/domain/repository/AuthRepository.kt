@@ -48,12 +48,9 @@ interface AuthRepository {
     suspend fun login(params: LoginParams): AuthResult
     fun currentSession(): AuthSession?
 
-    /** Дождитесь восстановления, прежде чем открывать вход по значению null в [session]. */
     suspend fun restoreSession(): RestoreSessionResult
 
-    /** Успех подтверждает локальный выход, даже если серверу не удалось отозвать токен. */
     suspend fun logout(): LogoutResult
 
-    /** При подтверждённом удалении завершает соответствующую сессию. */
     suspend fun deleteOwnAccount(password: String): DeleteOwnAccountResult
 }

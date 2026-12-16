@@ -19,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
 
-/** Предпросмотр выбранного локального файла; загрузку на сервер выполняет Use Case. */
 @Composable internal fun SelectedCoverPreview(uri: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val image by produceState<Bitmap?>(null, uri) {

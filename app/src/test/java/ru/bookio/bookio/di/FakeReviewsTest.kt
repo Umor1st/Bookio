@@ -94,7 +94,7 @@ class FakeReviewsTest {
             borrowAndReturn(other.login)
             reviewSuccess(reviews.saveMyReview(draft.copy(rating = ReviewRating.FOUR)))
         }
-        assertEquals(4.3, card().summary.averageRating) // 4.25 rounds up.
+        assertEquals(4.3, card().summary.averageRating)
         login("student")
         time += 1.minutes
         val edited = first.copy(rating = 2, updatedAt = time)

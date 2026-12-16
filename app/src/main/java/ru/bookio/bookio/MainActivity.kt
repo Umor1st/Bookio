@@ -39,11 +39,22 @@ import ru.bookio.bookio.presentation.favorites.FavoritesViewModel
 import ru.bookio.bookio.presentation.reviews.ReviewsViewModel
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        internal var stagingTestModelFactory: ViewModelProvider.Factory? = null
+    }
+
+    private fun screenModels(factory: ViewModelProvider.Factory): ViewModelProvider {
+        val testFactory = if (BuildConfig.DEBUG && BuildConfig.BUILD_TYPE == "staging") {
+            stagingTestModelFactory
+        } else null
+        return ViewModelProvider(this, testFactory ?: factory)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val dependencies = AndroidAuthDependencies.get(applicationContext)
-        val auth = ViewModelProvider(this, object : ViewModelProvider.Factory {
+        val auth = screenModels(object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == AuthViewModel::class.java)
@@ -97,7 +108,7 @@ class MainActivity : ComponentActivity() {
                     run {
                         BackHandler(enabled = history.isNotEmpty()) { goBack() }
                         val catalogDependencies = AndroidAuthDependencies.getCatalog(applicationContext)
-                        val catalog = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                        val catalog = screenModels(object : ViewModelProvider.Factory {
                             @Suppress("UNCHECKED_CAST")
                             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                 require(modelClass == CatalogViewModel::class.java)
@@ -111,7 +122,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         val reviewDependencies = AndroidAuthDependencies.getReviews(applicationContext)
-                        val reviews = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                        val reviews = screenModels(object : ViewModelProvider.Factory {
                             @Suppress("UNCHECKED_CAST")
                             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                 require(modelClass == ReviewsViewModel::class.java)
@@ -120,7 +131,7 @@ class MainActivity : ComponentActivity() {
                         }).get("reviews-${session.user.id}", ReviewsViewModel::class.java)
                         val reservationDependencies = AndroidAuthDependencies.getReservations(applicationContext)
                         val decisions = AndroidAuthDependencies.getReservationDecisions(applicationContext)
-                        val reservations = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                        val reservations = screenModels(object : ViewModelProvider.Factory {
                             @Suppress("UNCHECKED_CAST")
                             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                 require(modelClass == ReservationViewModel::class.java)
@@ -138,7 +149,7 @@ class MainActivity : ComponentActivity() {
                             if (showingReservations && reservations.state.value.book == null) reservations.accept(ReservationIntent.Load(ReservationGroup.ACTIVE))
                         }
                         if (session.user.role == UserRole.LIBRARIAN && showingApprovals) {
-                            val approvals = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                            val approvals = screenModels(object : ViewModelProvider.Factory {
                                 @Suppress("UNCHECKED_CAST")
                                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                     require(modelClass == StudentApprovalViewModel::class.java)
@@ -148,7 +159,7 @@ class MainActivity : ComponentActivity() {
                             StudentApprovalRoute(approvals, onBack = { goBack() }, onSignInRequired = { showingApprovals = false; auth.accept(AuthIntent.Restore) }, onProfile = { navigate("profile") }, onRequests = { navigate("requests") }, onCatalog = { navigate("catalog") })
                         } else if (session.user.role == UserRole.LIBRARIAN && showingDirectory) {
                             val directory = AndroidAuthDependencies.getStudentDirectory(applicationContext)
-                            val students = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                            val students = screenModels(object : ViewModelProvider.Factory {
                                 @Suppress("UNCHECKED_CAST")
                                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                     require(modelClass == StudentDirectoryViewModel::class.java)
@@ -157,7 +168,7 @@ class MainActivity : ComponentActivity() {
                             }).get("directory-${session.user.id}", StudentDirectoryViewModel::class.java)
                             StudentDirectoryRoute(students, onCatalog = { navigate("catalog") }, onRequests = { navigate("requests") }, onProfile = { navigate("profile") }, onApprovals = { navigate("approvals") }, onSignInRequired = { showingDirectory = false; auth.accept(AuthIntent.Restore) })
                         } else if (session.user.role == UserRole.LIBRARIAN && showingRequests) {
-                            val requests = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                            val requests = screenModels(object : ViewModelProvider.Factory {
                                 @Suppress("UNCHECKED_CAST")
                                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                     require(modelClass == LibrarianRequestsViewModel::class.java)
@@ -169,7 +180,7 @@ class MainActivity : ComponentActivity() {
                             LibrarianRequestsRoute(requests, onCatalog = { navigate("catalog"); catalog.accept(CatalogIntent.Retry) }, onStudents = { navigate("directory") }, onProfile = { navigate("profile") }, onSignInRequired = { showingRequests = false; auth.accept(AuthIntent.Restore) })
                         } else if (session.user.role == UserRole.STUDENT && showingFavorites) {
                             val favoritesDependencies = AndroidAuthDependencies.getFavorites(applicationContext)
-                            val favorites = ViewModelProvider(this, object : ViewModelProvider.Factory {
+                            val favorites = screenModels(object : ViewModelProvider.Factory {
                                 @Suppress("UNCHECKED_CAST")
                                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                     require(modelClass == FavoritesViewModel::class.java)

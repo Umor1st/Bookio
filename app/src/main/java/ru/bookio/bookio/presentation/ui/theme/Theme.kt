@@ -10,7 +10,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
-/** Палитры экранов следуют системной светлой или тёмной теме, в том числе в Preview. */
 @Composable
 fun bookioAuthColors(): AuthColors = if (isSystemInDarkTheme()) BookioColors.darkAuth else BookioColors.lightAuth
 
@@ -34,7 +33,7 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun BookioTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
+
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {

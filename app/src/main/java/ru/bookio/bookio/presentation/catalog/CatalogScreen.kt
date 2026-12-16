@@ -39,8 +39,9 @@ import ru.bookio.bookio.presentation.reservations.IssuedBooksStatus
     }
     if (librarian) LibrarianCatalogScreen(state.librarianState(), viewModel::accept, onProfile, onStudents, selectedCover, onRequests, reviews)
     else CatalogScreen(state.studentState(), { intent ->
+        val closingOpenBook = intent == CatalogIntent.CloseBook && viewModel.state.value.detailOpen
         viewModel.accept(intent)
-        if (intent == CatalogIntent.CloseBook && state.detailOpen) onCloseBook?.invoke()
+        if (closingOpenBook) onCloseBook?.invoke()
     }, onProfile, onReserve, onReservations, onFavorites, reviews, issuedBookIds, requestedBookIds, onCatalogTab, issuedBooksStatus, onRetryIssuedBooks)
 }
 

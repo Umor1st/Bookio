@@ -20,6 +20,14 @@ fun apiOrigin(value: String, allowHttp: Boolean): String {
 val ciKeystorePath = providers.environmentVariable("BOOKIO_KEYSTORE_PATH").orNull
 val localSigningFile = rootProject.file("keystore/keystore.properties")
 val localSigning = Properties()
+
+val localStagingUiTests = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+    .asText.map { text ->
+        Properties().apply { text.reader().use { load(it) } }.getProperty("bookioStagingUiTests", "false")
+    }
+val runStagingUiTests = providers.gradleProperty("bookioStagingUiTests")
+    .orElse(localStagingUiTests)
+    .getOrElse("false") == "true"
 if (ciKeystorePath == null && localSigningFile.isFile) {
     localSigningFile.inputStream().use { localSigning.load(it) }
 }
@@ -37,6 +45,7 @@ fun releaseSigningValue(environmentName: String, propertyName: String): String {
 
 android {
     namespace = "ru.bookio.bookio"
+    if (runStagingUiTests) testBuildType = "staging"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -79,7 +88,12 @@ android {
         create("staging") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
-            isDebuggable = false
+            isDebuggable = runStagingUiTests
+            if (runStagingUiTests) {
+                optimization {
+                    enable = false
+                }
+            }
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".staging"
             val origin = providers.gradleProperty("bookioStagingApiUrl").orNull
@@ -117,6 +131,16 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.kaspresso.core)
+    androidTestImplementation(libs.kaspresso.compose)
+
+    if (runStagingUiTests) {
+        add("stagingImplementation", libs.androidx.concurrent.futures)
+        add("stagingImplementation", libs.androidx.navigationevent.compose)
+        add("stagingImplementation", libs.androidx.compose.ui.test.manifest)
+    } else {
+        debugImplementation(libs.androidx.concurrent.futures)
+    }
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

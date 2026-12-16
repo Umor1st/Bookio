@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- This provider is defined in androidTest and packaged in the instrumentation APK. -->
+        <!--suppress AndroidDomInspection -->
+        <provider
+            android:name="ru.bookio.bookio.presentation.TestCoverDocumentsProvider"
+            android:authorities="${applicationId}.test-covers"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS"
+            tools:ignore="MissingClass">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

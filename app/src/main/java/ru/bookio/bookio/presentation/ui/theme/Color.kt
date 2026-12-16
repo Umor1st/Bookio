@@ -10,13 +10,11 @@ val MaterialLightPrimary = Color(0xFF6650A4)
 val MaterialLightSecondary = Color(0xFF625B71)
 val MaterialLightTertiary = Color(0xFF7D5260)
 
-/** Цвета фона, поверхностей и текста экранов авторизации и профиля. */
 data class AuthColors(
     val background: Color, val surface: Color, val text: Color, val muted: Color,
     val primary: Color, val link: Color, val fieldSurface: Color, val focusedLabel: Color,
 )
 
-/** Цвета каталога и формы управления фондом. */
 data class CatalogColors(
     val background: Color, val surface: Color, val text: Color, val muted: Color,
     val primary: Color, val accent: Color, val insetSurface: Color,
@@ -45,10 +43,10 @@ object BookioColors {
         reviewSurface = Color(0xFF49394A), reviewStar = Color(0xFFD8B889),
     )
 
-    val error = Color(0xFFB3261E) // Ошибки ввода и опасные действия.
-    val fieldFocus = Color(0xFF6750A4) // Рамка и курсор активного поля.
-    val fieldOutline = Color(0xFF79747E) // Рамка неактивного поля.
-    val onArtwork = Color.White // Текст и линии на тёмных обложках.
+    val error = Color(0xFFB3261E)
+    val fieldFocus = Color(0xFF6750A4)
+    val fieldOutline = Color(0xFF79747E)
+    val onArtwork = Color.White
     val transparent = Color.Transparent
     val placeholderCovers = listOf(Color(0xFF324F4A), Color(0xFF39223C), Color(0xFF592B41), Color(0xFF424E34))
     val darkPlaceholderCovers = listOf(Color(0xFF286D5C), Color(0xFF503B55), Color(0xFF704B5D), Color(0xFF4E6047))

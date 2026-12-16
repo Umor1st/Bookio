@@ -62,7 +62,7 @@ class FakeBookRepository internal constructor(
     init {
         books.flatMap { it.summary.genres }.forEach(::resolveGenre)
         for ((bookId, reviews) in initialReviews.groupBy { it.bookId }) {
-            // У авторов предзаполненных рецензий нет учётных записей для входа.
+
             reviewsByBook[bookId] = reviews.associateBy { it.id.toString() }.toMutableMap()
             updateReviewSummary(booksById.getValue(bookId), myReview = null)
         }
@@ -374,7 +374,7 @@ class FakeBookRepository internal constructor(
         requiredRole: UserRole? = null,
         action: (User) -> BookResult<T>,
     ): BookResult<T> {
-        // При изменении заявок их блокировка берётся раньше блокировки книг. Сохраняем этот порядок.
+
         refreshReservations()
         return mutex.withLock {
             nextError?.let {

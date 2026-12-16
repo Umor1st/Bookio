@@ -35,7 +35,7 @@ internal object AndroidBookCoverPreparer {
             ensureActive()
             val longSide = maxOf(width, height)
             val options = BitmapFactory.Options().apply {
-                // Уменьшаем изображение уже при декодировании, сохраняя разрешение для итоговой обложки.
+
                 inSampleSize = 1
                 while (longSide / inSampleSize / 2 >= MAX_SIDE) inSampleSize *= 2
                 inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -56,7 +56,6 @@ internal object AndroidBookCoverPreparer {
                     if (scaled !== bitmap) bitmap.recycle()
                     bitmap = scaled
 
-                    // Для дальнейшего уменьшения сохраняем изображение до поворота по EXIF.
                     val oriented = if (transform.isIdentity) bitmap else Bitmap.createBitmap(
                         bitmap, 0, 0, bitmap.width, bitmap.height, transform, true,
                     )
@@ -106,7 +105,7 @@ internal object AndroidBookCoverPreparer {
     private fun webpFormat() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         Bitmap.CompressFormat.WEBP_LOSSY
     } else {
-        // На API 26–29 доступен только этот вариант кодирования WebP.
+
         Bitmap.CompressFormat.WEBP
     }
 }
