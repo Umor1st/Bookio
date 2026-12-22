@@ -1,5 +1,9 @@
 package ru.bookio.bookio.presentation.bookcovers
 
+import ru.bookio.bookio.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +33,7 @@ import ru.bookio.bookio.presentation.ui.theme.*
 
 @Composable
 fun BookCoverRoute(bookId: UUID, viewModel: BookCoverViewModel, selectedCover: (Uri) -> SelectedBookCover, onBack: () -> Unit, onSaved: (BookDetail) -> Unit, onSignInRequired: () -> Unit) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var selectedUri by rememberSaveable { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -58,22 +63,22 @@ fun BookCoverRoute(bookId: UUID, viewModel: BookCoverViewModel, selectedCover: (
 private fun BookCoverScreen(state: BookCoverState, preview: Bitmap?, onBack: () -> Unit, onChoose: () -> Unit, onSave: () -> Unit) {
     val c = bookioCatalogColors()
     Column(Modifier.fillMaxSize().background(c.background).safeDrawingPadding().padding(16.dp)) {
-        TextButton(onClick = onBack, enabled = !state.busy) { Text("‹   Обложка книги", color = c.text) }
+        TextButton(onClick = onBack, enabled = !state.busy) { Text(stringResource(R.string.ui_oblozhka_knigi), color = c.text) }
         Spacer(Modifier.height(24.dp))
-        Text(if (state.refreshRequired) "Обновление карточки" else if (state.busy) "Подготовка и загрузка" else if (state.selected) "Изображение выбрано" else "Нет обложки", color = c.text, fontWeight = BookioFontWeight.bold, fontSize = BookioTextSize.sectionTitle)
+        Text(if (state.refreshRequired) stringResource(R.string.ui_obnovlenie_kartochki) else if (state.busy) stringResource(R.string.ui_podgotovka_i_zagruzka) else if (state.selected) stringResource(R.string.ui_izobrazhenie_vybrano) else stringResource(R.string.ui_net_oblozhki), color = c.text, fontWeight = BookioFontWeight.bold, fontSize = BookioTextSize.sectionTitle)
         Spacer(Modifier.height(16.dp))
         Surface(color = c.surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text(if (state.refreshRequired) "Обложка загружена" else if (state.busy) "Обрабатываем изображение" else if (state.error != null) "Не удалось загрузить обложку" else if (state.selected) "Предпросмотр обложки" else "Изображение не выбрано", color = c.text, fontWeight = BookioFontWeight.bold)
+                Text(if (state.refreshRequired) stringResource(R.string.ui_oblozhka_zagruzhena) else if (state.busy) stringResource(R.string.ui_obrabatyvaem_izobrazhenie) else if (state.error != null) stringResource(R.string.ui_ne_udalos_zagruzit_oblozhku) else if (state.selected) stringResource(R.string.ui_predprosmotr_oblozhki) else stringResource(R.string.ui_izobrazhenie_ne_vybrano), color = c.text, fontWeight = BookioFontWeight.bold)
                 Spacer(Modifier.height(8.dp))
-                Text(state.error ?: if (state.busy) "Пожалуйста, подождите." else if (state.selected) "Изображение с устройства" else "Выберите изображение на устройстве.", color = c.muted)
+                Text(state.error?.let { stringResource(it) } ?: if (state.busy) stringResource(R.string.ui_pozhaluysta_podozhdite) else if (state.selected) stringResource(R.string.ui_izobrazhenie_s_ustroystva) else stringResource(R.string.ui_vyberite_izobrazhenie_na_ustroystve), color = c.muted)
                 if (state.busy) { Spacer(Modifier.height(12.dp)); CircularProgressIndicator(color = c.primary) }
             }
         }
-        if (preview != null) { Spacer(Modifier.height(24.dp)); Image(preview.asImageBitmap(), contentDescription = "Выбранная обложка", contentScale = ContentScale.Fit, modifier = Modifier.align(Alignment.CenterHorizontally).height(200.dp).fillMaxWidth()) }
+        if (preview != null) { Spacer(Modifier.height(24.dp)); Image(preview.asImageBitmap(), contentDescription = stringResource(R.string.a11y_selected_cover), contentScale = ContentScale.Fit, modifier = Modifier.align(Alignment.CenterHorizontally).height(200.dp).fillMaxWidth()) }
         Spacer(Modifier.weight(1f))
-        if (state.selected || state.refreshRequired) Button(onClick = onSave, enabled = !state.busy, colors = ButtonDefaults.buttonColors(containerColor = c.primary), modifier = Modifier.fillMaxWidth()) { Text(if (state.refreshRequired) "Обновить карточку" else if (state.error != null) "Повторить загрузку" else "Сохранить обложку") }
-        if (!state.refreshRequired) TextButton(onClick = onChoose, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(if (state.selected) "Выбрать другую" else "Выбрать на устройстве", color = c.accent) }
+        if (state.selected || state.refreshRequired) Button(onClick = onSave, enabled = !state.busy, colors = ButtonDefaults.buttonColors(containerColor = c.primary), modifier = Modifier.fillMaxWidth()) { Text(if (state.refreshRequired) stringResource(R.string.ui_obnovit_kartochku) else if (state.error != null) stringResource(R.string.ui_povtorit_zagruzku) else stringResource(R.string.ui_sohranit_oblozhku)) }
+        if (!state.refreshRequired) TextButton(onClick = onChoose, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(if (state.selected) stringResource(R.string.ui_vybrat_druguyu) else stringResource(R.string.ui_vybrat_na_ustroystve), color = c.accent) }
         Spacer(Modifier.height(24.dp))
     }
 }

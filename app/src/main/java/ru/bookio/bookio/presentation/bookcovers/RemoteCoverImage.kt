@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
+import ru.bookio.bookio.R
 
 @Composable
 internal fun RemoteCoverImage(url: String?, title: String, modifier: Modifier = Modifier, placeholder: @Composable () -> Unit) {
@@ -22,6 +24,6 @@ internal fun RemoteCoverImage(url: String?, title: String, modifier: Modifier = 
     Box(modifier) {
         val loaded = image
         if (loaded == null) placeholder()
-        else Image(loaded.asImageBitmap(), contentDescription = "Обложка книги $title", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else Image(loaded.asImageBitmap(), contentDescription = stringResource(R.string.a11y_book_cover, title), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }

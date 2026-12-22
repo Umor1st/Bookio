@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.studentapproval
 
+import ru.bookio.bookio.R
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -22,10 +24,12 @@ data class StudentApprovalState(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: Int? = null,
     val confirmation: Student? = null,
-    val message: String? = null,
+    val message: StudentApprovalMessage? = null,
 )
+
+data class StudentApprovalMessage(val textRes: Int, val studentName: String? = null)
 
 sealed interface StudentApprovalIntent {
     data object Retry : StudentApprovalIntent
@@ -86,11 +90,12 @@ class StudentApprovalViewModel(
             when (val result = decide(id, decision)) {
                 is StudentResult.Success -> {
                     val fullName = listOfNotNull(result.value.lastName, result.value.firstName, result.value.middleName).joinToString(" ")
-                    mutableState.update { it.copy(busy = false, confirmation = null, message = if (decision == StudentApprovalDecision.APPROVE) "Регистрация одобрена: $fullName" else "Регистрация отклонена: $fullName") }
+                    val textRes = if (decision == StudentApprovalDecision.APPROVE) R.string.student_approval_accepted else R.string.student_approval_rejected
+                    mutableState.update { it.copy(busy = false, confirmation = null, message = StudentApprovalMessage(textRes, fullName)) }
                     load()
                 }
                 is StudentResult.Failure -> {
-                    mutableState.update { it.copy(busy = false, confirmation = null, message = result.error.message()) }
+                    mutableState.update { it.copy(busy = false, confirmation = null, message = StudentApprovalMessage(result.error.message())) }
                     if (result.error == StudentError.INVALID_SESSION) effectChannel.send(StudentApprovalEffect.SignInRequired)
                     if (result.error == StudentError.INVALID_ACCOUNT_STATE || result.error == StudentError.STUDENT_NOT_FOUND) load()
                 }
@@ -99,11 +104,11 @@ class StudentApprovalViewModel(
     }
 }
 
-private fun StudentError.message(): String = when (this) {
-    StudentError.INVALID_SESSION -> "Сессия завершена. Войдите снова."
-    StudentError.ACCOUNT_NOT_APPROVED -> "Аккаунт ещё не подтверждён."
-    StudentError.FORBIDDEN -> "Недостаточно прав для этого действия."
-    StudentError.INVALID_ACCOUNT_STATE, StudentError.STUDENT_NOT_FOUND -> "Состояние заявки изменилось. Список обновлён."
-    StudentError.TEMPORARY_FAILURE -> "Нет связи с сервером. Проверьте подключение и повторите попытку."
-    else -> "Не удалось выполнить действие. Попробуйте ещё раз."
+private fun StudentError.message(): Int = when (this) {
+    StudentError.INVALID_SESSION -> R.string.ui_sessiya_zavershena_voydite_snova
+    StudentError.ACCOUNT_NOT_APPROVED -> R.string.ui_akkaunt_eschyo_ne_podtverzhdyon
+    StudentError.FORBIDDEN -> R.string.ui_nedostatochno_prav_dlya_etogo_deystviya
+    StudentError.INVALID_ACCOUNT_STATE, StudentError.STUDENT_NOT_FOUND -> R.string.ui_sostoyanie_zayavki_izmenilos_spisok_obnovlyon
+    StudentError.TEMPORARY_FAILURE -> R.string.ui_net_svyazi_s_serverom_proverte_podklyuchenie_i_povtorit_2
+    else -> R.string.ui_ne_udalos_vypolnit_deystvie_poprobuyte_eschyo_raz
 }

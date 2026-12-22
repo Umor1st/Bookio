@@ -4,6 +4,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import ru.bookio.bookio.R
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.bookio.bookio.domain.model.*
@@ -74,9 +76,9 @@ class AccountAndNavigationUiTest : ScreenTestCase() {
         step("Каждый правовой документ открывается из списка и имеет возврат") {
             for (document in LegalDocument.entries) {
                 show(AuthState(page = AuthPage.LEGAL))
-                expect(actions, document.title, AuthIntent.OpenDocument(document))
+                expect(actions, InstrumentationRegistry.getInstrumentation().targetContext.getString(document.title), AuthIntent.OpenDocument(document))
                 show(AuthState(page = AuthPage.DOCUMENT, document = document))
-                text(document.title).assertIsDisplayed()
+                text(InstrumentationRegistry.getInstrumentation().targetContext.getString(document.title)).assertIsDisplayed()
                 expect(actions, "‹", AuthIntent.Back)
             }
         }
@@ -102,12 +104,12 @@ class AccountAndNavigationUiTest : ScreenTestCase() {
             button("Удаляем…").assertIsNotEnabled()
         }
         step("При неопределённом результате можно проверить состояние аккаунта") {
-            show(initial.copy(deletionError = "Не удалось удалить аккаунт", deletionOutcomeUnknown = true))
-            text("Не удалось удалить аккаунт").performScrollTo().assertIsDisplayed()
+            show(initial.copy(deletionError = R.string.ui_nevernyy_tekuschiy_parol, deletionOutcomeUnknown = true))
+            text("Неверный текущий пароль.").performScrollTo().assertIsDisplayed()
             expect(actions, "Проверить состояние аккаунта", AuthIntent.VerifyDeletion, scroll = true)
-            show(initial.copy(notice = "Аккаунт удалён"))
+            show(initial.copy(notice = R.string.ui_akkaunt_udalyon))
             expect(actions, "Понятно", AuthIntent.DismissNotice)
-            show(initial.copy(error = "Нет связи"))
+            show(initial.copy(error = R.string.ui_net_svyazi_s_serverom_povtorite_popytku))
             expect(actions, "Понятно", AuthIntent.DismissError)
         }
     }
@@ -128,7 +130,7 @@ class AccountAndNavigationUiTest : ScreenTestCase() {
             button("Создать аккаунт").performScrollTo().assertIsNotEnabled()
             compose.onAllNodes(checkbox)[1].performScrollTo().performClick()
             compose.runOnIdle { org.junit.Assert.assertEquals(AuthIntent.SetDataProcessing(true), actions.last()) }
-            expect(actions, LegalDocument.PRIVACY.title, AuthIntent.OpenDocument(LegalDocument.PRIVACY), scroll = true)
+            expect(actions, InstrumentationRegistry.getInstrumentation().targetContext.getString(LegalDocument.PRIVACY.title), AuthIntent.OpenDocument(LegalDocument.PRIVACY), scroll = true)
             show(form.copy(acceptedTerms = true, acceptedDataProcessing = true))
             expect(actions, "Создать аккаунт", AuthIntent.Submit, scroll = true)
             show(form.copy(acceptedTerms = true, acceptedDataProcessing = true, busy = true))

@@ -1,5 +1,9 @@
 package ru.bookio.bookio.presentation.catalog
 
+import ru.bookio.bookio.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,8 +49,8 @@ fun LibrarianCatalogScreen(state: LibrarianCatalogState, onIntent: (CatalogInten
             else -> CatalogIntent.SetArchived(false)
         })
     }
-    state.actionError?.let { message -> AlertDialog(onDismissRequest = { onIntent(CatalogIntent.DismissActionError) }, text = { Text(message) }, confirmButton = { TextButton(onClick = { onIntent(CatalogIntent.DismissActionError) }) { Text("Понятно") } }) }
-    if (state.archiveConfirmation) AlertDialog(onDismissRequest = { onIntent(CatalogIntent.DismissArchive) }, title = { Text("Архивировать книгу?") }, text = { Text("«${state.details.book?.summary?.title.orEmpty()}»\n\nКнига исчезнет из каталога, но история заявок сохранится.") }, confirmButton = { Button(onClick = { onIntent(CatalogIntent.Archive) }, colors = ButtonDefaults.buttonColors(containerColor = BookioColors.error)) { Text("В архив") } }, dismissButton = { TextButton(onClick = { onIntent(CatalogIntent.DismissArchive) }) { Text("Отмена") } })
+    state.actionError?.let { message -> AlertDialog(onDismissRequest = { onIntent(CatalogIntent.DismissActionError) }, text = { Text(stringResource(message)) }, confirmButton = { TextButton(onClick = { onIntent(CatalogIntent.DismissActionError) }) { Text(stringResource(R.string.ui_ponyatno)) } }) }
+    if (state.archiveConfirmation) AlertDialog(onDismissRequest = { onIntent(CatalogIntent.DismissArchive) }, title = { Text(stringResource(R.string.ui_arhivirovat_knigu)) }, text = { Text(stringResource(R.string.book_archive_confirmation, state.details.book?.summary?.title.orEmpty())) }, confirmButton = { Button(onClick = { onIntent(CatalogIntent.Archive) }, colors = ButtonDefaults.buttonColors(containerColor = BookioColors.error)) { Text(stringResource(R.string.ui_v_arhiv)) } }, dismissButton = { TextButton(onClick = { onIntent(CatalogIntent.DismissArchive) }) { Text(stringResource(R.string.ui_otmena)) } })
     CatalogFilters(state.browse, c, onIntent)
     Column(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
         when {
@@ -54,24 +58,24 @@ fun LibrarianCatalogScreen(state: LibrarianCatalogState, onIntent: (CatalogInten
             state.form != null -> LibrarianBookForm(state, c, onIntent, if (selectedCover != null) chooseCover else null)
             state.details.open -> BookDetailsScreen(state.details, c, onIntent, showEdit = !state.archived, editEnabled = !state.actionBusy, reviews = reviews,
                 details = { book ->
-                    Text("Экземпляры", color = c.text, fontWeight = BookioFontWeight.bold)
+                    Text(stringResource(R.string.ui_ekzemplyary), color = c.text, fontWeight = BookioFontWeight.bold)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(color = c.insetSurface, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f)) { Text("Доступно\n${book.summary.stock.availableCopies}", Modifier.padding(12.dp), color = c.accent) }
-                        Surface(color = c.insetSurface, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f)) { Text("Выдано\n${book.summary.stock.borrowedCopies}", Modifier.padding(12.dp), color = c.accent) }
+                        Surface(color = c.insetSurface, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f)) { Text(stringResource(R.string.book_stock_available, book.summary.stock.availableCopies.toString()), Modifier.padding(12.dp), color = c.accent) }
+                        Surface(color = c.insetSurface, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f)) { Text(stringResource(R.string.book_stock_borrowed, book.summary.stock.borrowedCopies.toString()), Modifier.padding(12.dp), color = c.accent) }
                     }
-                    Text("Всего: ${book.summary.stock.totalCopies} · Зарезервировано: ${book.summary.stock.reservedCopies}", color = c.muted, fontSize = BookioTextSize.helper)
+                    Text(stringResource(R.string.ui_vsego_zarezervirovano, book.summary.stock.totalCopies.toString(), book.summary.stock.reservedCopies.toString()), color = c.muted, fontSize = BookioTextSize.helper)
                 },
                 actions = { book ->
                     if (!state.archived) {
-                        TextButton(onClick = { onIntent(CatalogIntent.ConfirmArchive) }, enabled = !state.actionBusy) { Text("В архив", color = BookioColors.error) }
-                    } else Button(onClick = { onIntent(CatalogIntent.RestoreBook) }, enabled = !state.actionBusy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = c.primary)) { Text(if (state.actionBusy) "Восстанавливаем…" else "Восстановить") }
+                        TextButton(onClick = { onIntent(CatalogIntent.ConfirmArchive) }, enabled = !state.actionBusy) { Text(stringResource(R.string.ui_v_arhiv), color = BookioColors.error) }
+                    } else Button(onClick = { onIntent(CatalogIntent.RestoreBook) }, enabled = !state.actionBusy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = c.primary)) { Text(if (state.actionBusy) stringResource(R.string.ui_vosstanavlivaem) else stringResource(R.string.ui_vosstanovit)) }
                 })
             else -> {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (state.archived) "Архив" else "Каталог", Modifier.weight(1f), color = c.text, fontSize = BookioTextSize.screenTitle, fontWeight = BookioFontWeight.bold)
-                    TextButton(onClick = { onIntent(CatalogIntent.SetArchived(!state.archived)) }) { Text(if (state.archived) "Каталог" else "Архив", color = c.accent) }
-                    if (!state.archived) Button(onClick = { onIntent(CatalogIntent.Create) }, colors = ButtonDefaults.buttonColors(containerColor = c.primary)) { Text("+ Добавить") }
+                    Text(if (state.archived) stringResource(R.string.ui_arhiv) else stringResource(R.string.nav_catalog), Modifier.weight(1f), color = c.text, fontSize = BookioTextSize.screenTitle, fontWeight = BookioFontWeight.bold)
+                    TextButton(onClick = { onIntent(CatalogIntent.SetArchived(!state.archived)) }) { Text(if (state.archived) stringResource(R.string.nav_catalog) else stringResource(R.string.ui_arhiv), color = c.accent) }
+                    if (!state.archived) Button(onClick = { onIntent(CatalogIntent.Create) }, colors = ButtonDefaults.buttonColors(containerColor = c.primary)) { Text(stringResource(R.string.ui_dobavit)) }
                 }
                 CatalogSearch(state.browse, c, onIntent)
                 Spacer(Modifier.height(16.dp))
@@ -88,13 +92,14 @@ fun LibrarianCatalogScreen(state: LibrarianCatalogState, onIntent: (CatalogInten
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("←", Modifier.clickable(enabled = !state.actionBusy) { onIntent(CatalogIntent.CloseForm) }.padding(end = 20.dp), color = c.accent, fontSize = BookioTextSize.toolbarTitle)
-            Text(if (state.editingId == null) "Добавление книги" else "Редактирование книги", color = c.text, fontSize = BookioTextSize.profileName, fontWeight = BookioFontWeight.bold)
+            Text(if (state.editingId == null) stringResource(R.string.ui_dobavlenie_knigi) else stringResource(R.string.ui_redaktirovanie_knigi), color = c.text, fontSize = BookioTextSize.profileName, fontWeight = BookioFontWeight.bold)
         }
         Spacer(Modifier.height(20.dp))
         if (onChooseCover != null) {
             val currentCover = state.details.book?.summary?.coverUrl.takeIf { state.editingId != null }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = c.surface, shape = RoundedCornerShape(8.dp), modifier = Modifier.width(72.dp).height(96.dp).semantics { contentDescription = if (state.coverUri == null && currentCover == null) "Добавить обложку" else "Изменить обложку" }.clickable(enabled = !state.actionBusy) { onChooseCover() }) {
+                val coverDescription = stringResource(if (state.coverUri == null && currentCover == null) R.string.ui_dobavit_oblozhku else R.string.ui_izmenit_oblozhku)
+                Surface(color = c.surface, shape = RoundedCornerShape(8.dp), modifier = Modifier.width(72.dp).height(96.dp).semantics { contentDescription = coverDescription }.clickable(enabled = !state.actionBusy) { onChooseCover() }) {
                     Box(contentAlignment = Alignment.Center) {
                         if (state.coverUri != null) SelectedCoverPreview(state.coverUri, Modifier.fillMaxSize())
                         else if (currentCover != null) RemoteCoverImage(currentCover, form.title, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("+", color = c.accent, fontSize = BookioTextSize.toolbarTitle) } }
@@ -103,8 +108,8 @@ fun LibrarianCatalogScreen(state: LibrarianCatalogState, onIntent: (CatalogInten
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    TextButton(onClick = onChooseCover, enabled = !state.actionBusy) { Text(if (state.coverUri == null && currentCover == null) "Добавить обложку" else "Изменить обложку", color = c.accent) }
-                    if (state.coverUri != null) TextButton(onClick = { onIntent(CatalogIntent.RemoveCover) }, enabled = !state.actionBusy) { Text(if (currentCover != null) "Отменить выбор" else "Удалить", color = c.muted) }
+                    TextButton(onClick = onChooseCover, enabled = !state.actionBusy) { Text(if (state.coverUri == null && currentCover == null) stringResource(R.string.ui_dobavit_oblozhku) else stringResource(R.string.ui_izmenit_oblozhku), color = c.accent) }
+                    if (state.coverUri != null) TextButton(onClick = { onIntent(CatalogIntent.RemoveCover) }, enabled = !state.actionBusy) { Text(if (currentCover != null) stringResource(R.string.ui_otmenit_vybor) else stringResource(R.string.ui_udalit), color = c.muted) }
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -116,7 +121,7 @@ fun LibrarianCatalogScreen(state: LibrarianCatalogState, onIntent: (CatalogInten
             OutlinedTextField(value = value, onValueChange = { onIntent(CatalogIntent.ChangeForm(change(it), field)) },
                 label = { BookioFloatingLabel(label, focused || value.isNotEmpty(), c.surface) },
                 interactionSource = interaction, isError = error != null,
-                supportingText = error?.let { { Text(it, color = BookioColors.error) } },
+                supportingText = error?.let { { Text(stringResource(it), color = BookioColors.error) } },
                 enabled = !state.actionBusy, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), singleLine = field != BookFormField.DESCRIPTION,
                 colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = c.surface, unfocusedContainerColor = c.surface,
                     disabledContainerColor = c.surface, errorContainerColor = c.surface,
@@ -124,42 +129,42 @@ fun LibrarianCatalogScreen(state: LibrarianCatalogState, onIntent: (CatalogInten
                     focusedBorderColor = BookioColors.fieldFocus, unfocusedBorderColor = BookioColors.fieldOutline,
                     errorBorderColor = BookioColors.error, errorLabelColor = BookioColors.error, errorCursorColor = BookioColors.error))
         }
-        Field(form.title, "Название", BookFormField.TITLE) { form.copy(title = it) }
-        Field(form.authors, "Автор(ы), через запятую", BookFormField.AUTHORS) { form.copy(authors = it) }
-        Field(form.genres, "Жанры, через запятую", BookFormField.GENRES) { form.copy(genres = it) }
-        Field(form.publisher, "Издательство", BookFormField.PUBLISHER) { form.copy(publisher = it) }
-        Field(form.year, "Год издания", BookFormField.YEAR) { form.copy(year = it) }
-        Field(form.isbn, "ISBN (необязательно)", BookFormField.ISBN) { form.copy(isbn = it) }
-        Field(form.copies, "Количество экземпляров", BookFormField.COPIES) { form.copy(copies = it) }
-        Field(form.series, "Серия (необязательно)", BookFormField.SERIES) { form.copy(series = it) }
-        Field(form.description, "Аннотация", BookFormField.DESCRIPTION) { form.copy(description = it) }
+        Field(form.title, stringResource(R.string.ui_nazvanie), BookFormField.TITLE) { form.copy(title = it) }
+        Field(form.authors, stringResource(R.string.ui_avtor_y_cherez_zapyatuyu), BookFormField.AUTHORS) { form.copy(authors = it) }
+        Field(form.genres, stringResource(R.string.ui_zhanry_cherez_zapyatuyu), BookFormField.GENRES) { form.copy(genres = it) }
+        Field(form.publisher, stringResource(R.string.ui_izdatelstvo), BookFormField.PUBLISHER) { form.copy(publisher = it) }
+        Field(form.year, stringResource(R.string.ui_god_izdaniya), BookFormField.YEAR) { form.copy(year = it) }
+        Field(form.isbn, stringResource(R.string.ui_isbn_neobyazatelno), BookFormField.ISBN) { form.copy(isbn = it) }
+        Field(form.copies, stringResource(R.string.ui_kolichestvo_ekzemplyarov), BookFormField.COPIES) { form.copy(copies = it) }
+        Field(form.series, stringResource(R.string.ui_seriya_neobyazatelno), BookFormField.SERIES) { form.copy(series = it) }
+        Field(form.description, stringResource(R.string.ui_annotatsiya), BookFormField.DESCRIPTION) { form.copy(description = it) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Принимать новые заявки", color = c.text)
+            Text(stringResource(R.string.ui_prinimat_novye_zayavki), color = c.text)
             Switch(checked = form.accepting, onCheckedChange = { onIntent(CatalogIntent.ChangeForm(form.copy(accepting = it))) }, enabled = !state.actionBusy)
         }
         Spacer(Modifier.height(20.dp))
-        Button(onClick = { onIntent(CatalogIntent.SaveBook) }, enabled = !state.actionBusy && form.isValid(), modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = c.primary)) { Text(if (state.actionBusy) "Сохраняем…" else "Сохранить книгу") }
+        Button(onClick = { onIntent(CatalogIntent.SaveBook) }, enabled = !state.actionBusy && form.isValid(), modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = c.primary)) { Text(if (state.actionBusy) stringResource(R.string.ui_sohranyaem) else stringResource(R.string.ui_sohranit_knigu)) }
         Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable private fun CoverAfterCreate(state: LibrarianCatalogState, c: CatalogColors, onIntent: (CatalogIntent) -> Unit, onChooseCover: (() -> Unit)?) {
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text(if (state.editingId == null) "Добавление книги" else "Редактирование книги", color = c.text, fontSize = BookioTextSize.sectionTitle, fontWeight = BookioFontWeight.bold)
+        Text(if (state.editingId == null) stringResource(R.string.ui_dobavlenie_knigi) else stringResource(R.string.ui_redaktirovanie_knigi), color = c.text, fontSize = BookioTextSize.sectionTitle, fontWeight = BookioFontWeight.bold)
         Spacer(Modifier.height(40.dp))
         Surface(color = c.surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
-                Text("Книга сохранена", color = c.text, fontWeight = BookioFontWeight.bold)
+                Text(stringResource(R.string.ui_kniga_sohranena), color = c.text, fontWeight = BookioFontWeight.bold)
                 Spacer(Modifier.height(12.dp))
-                Text(state.coverFailure ?: if (state.coverRefreshRequired) "Обновляем карточку книги…" else "Загружаем обложку…", color = c.muted)
+                Text(state.coverFailure?.let { stringResource(it) } ?: if (state.coverRefreshRequired) stringResource(R.string.ui_obnovlyaem_kartochku_knigi) else stringResource(R.string.ui_zagruzhaem_oblozhku), color = c.muted)
                 if (state.actionBusy) { Spacer(Modifier.height(16.dp)); CircularProgressIndicator(color = c.primary) }
             }
         }
         Spacer(Modifier.weight(1f))
         if (!state.actionBusy) {
-            Button(onClick = { onIntent(CatalogIntent.RetryCover) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = c.primary)) { Text(if (state.coverRefreshRequired) "Обновить карточку" else "Повторить загрузку") }
-            if (!state.coverRefreshRequired && onChooseCover != null) TextButton(onClick = onChooseCover, modifier = Modifier.fillMaxWidth()) { Text("Выбрать другое изображение", color = c.accent) }
-            TextButton(onClick = { onIntent(CatalogIntent.ContinueWithoutCover) }, modifier = Modifier.fillMaxWidth()) { Text(if (state.coverRefreshRequired || state.editingId != null) "Продолжить" else "Продолжить без обложки", color = c.accent) }
+            Button(onClick = { onIntent(CatalogIntent.RetryCover) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = c.primary)) { Text(if (state.coverRefreshRequired) stringResource(R.string.ui_obnovit_kartochku) else stringResource(R.string.ui_povtorit_zagruzku)) }
+            if (!state.coverRefreshRequired && onChooseCover != null) TextButton(onClick = onChooseCover, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_vybrat_drugoe_izobrazhenie), color = c.accent) }
+            TextButton(onClick = { onIntent(CatalogIntent.ContinueWithoutCover) }, modifier = Modifier.fillMaxWidth()) { Text(if (state.coverRefreshRequired || state.editingId != null) stringResource(R.string.ui_prodolzhit) else stringResource(R.string.ui_prodolzhit_bez_oblozhki), color = c.accent) }
         }
         Spacer(Modifier.height(24.dp))
     }

@@ -1,5 +1,9 @@
 package ru.bookio.bookio.presentation.accountdeletion
 
+import ru.bookio.bookio.R
+
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,26 +31,26 @@ fun AccountDeletionContent(
     val c = bookioAuthColors()
     Surface(color = c.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp)) {
-            Text("Удалить аккаунт?", color = c.text, fontWeight = BookioFontWeight.bold)
+            Text(stringResource(R.string.ui_udalit_akkaunt), color = c.text, fontWeight = BookioFontWeight.bold)
             Spacer(Modifier.height(16.dp))
-            Text("Перед удалением отмените действующие бронирования и верните выданные книги.", color = c.muted)
+            Text(stringResource(R.string.ui_pered_udaleniem_otmenite_deystvuyuschie_bronirovaniya_i), color = c.muted)
             Spacer(Modifier.height(12.dp))
-            Text("Профиль, сессии, избранное и отзывы будут удалены. В закрытой истории библиотекаря временно останутся записи о бронированиях с техническим идентификатором аккаунта. Срок хранения указан в политике обработки персональных данных. Для подтверждения введите текущий пароль.", color = c.muted)
+            Text(stringResource(R.string.ui_profil_sessii_izbrannoe_i_otzyvy_budut_udaleny_v_zakryt), color = c.muted)
         }
     }
     Spacer(Modifier.height(12.dp))
-    Text("Если удалить аккаунт через приложение не удаётся, напишите на pustobaev.k.a@edu.mirea.ru. Укажите логин и опишите проблему. Пароль по почте не отправляйте.", color = c.muted, fontSize = BookioTextSize.helper)
+    Text(stringResource(R.string.ui_esli_udalit_akkaunt_cherez_prilozhenie_ne_udayotsya_nap), color = c.muted, fontSize = BookioTextSize.helper)
     Spacer(Modifier.height(20.dp))
     OutlinedTextField(
-        value = password, onValueChange = onPasswordChange, label = { Text("Текущий пароль") },
+        value = password, onValueChange = onPasswordChange, label = { Text(stringResource(R.string.ui_tekuschiy_parol)) },
         enabled = available && !busy && !outcomeUnknown, singleLine = true, modifier = Modifier.fillMaxWidth(),
         visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     )
-    if (!available) { Spacer(Modifier.height(12.dp)); Text("Удаление аккаунта пока недоступно.", color = c.muted, fontSize = BookioTextSize.helper) }
+    if (!available) { Spacer(Modifier.height(12.dp)); Text(stringResource(R.string.ui_udalenie_akkaunta_poka_nedostupno), color = c.muted, fontSize = BookioTextSize.helper) }
     error?.let { Spacer(Modifier.height(12.dp)); Text(it, color = BookioColors.error, fontSize = BookioTextSize.helper) }
     Spacer(Modifier.height(24.dp))
     Button(onClick = if (outcomeUnknown) onVerify else onDelete, enabled = available && !busy && (outcomeUnknown || password.isNotEmpty()), modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = BookioColors.error)) {
-        Text(if (busy) "Подождите…" else if (outcomeUnknown) "Проверить состояние аккаунта" else "Удалить аккаунт")
+        Text(if (busy) stringResource(R.string.ui_podozhdite) else if (outcomeUnknown) stringResource(R.string.ui_proverit_sostoyanie_akkaunta) else stringResource(R.string.ui_udalit_akkaunt_2))
     }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextButton(onClick = onCancel, enabled = !busy) { Text("Отмена", color = c.link) } }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.ui_otmena), color = c.link) } }
 }

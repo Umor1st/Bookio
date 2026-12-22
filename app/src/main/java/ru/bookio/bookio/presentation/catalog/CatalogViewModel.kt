@@ -1,5 +1,6 @@
 package ru.bookio.bookio.presentation.catalog
 
+import ru.bookio.bookio.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -37,21 +38,21 @@ import ru.bookio.bookio.domain.repository.BookCoverServerError
 data class BookForm(val title: String = "", val authors: String = "", val genres: String = "", val publisher: String = "", val year: String = "", val copies: String = "1", val isbn: String = "", val series: String = "", val description: String = "", val accepting: Boolean = true)
 enum class BookFormField { TITLE, AUTHORS, GENRES, PUBLISHER, YEAR, COPIES, ISBN, SERIES, DESCRIPTION }
 
-fun BookForm.fieldError(field: BookFormField): String? {
+fun BookForm.fieldError(field: BookFormField): Int? {
     fun names(value: String, max: Int, limit: Int? = null): Boolean {
         val entries = value.split(',').map(String::trim)
         return entries.isNotEmpty() && entries.all { it.isNotEmpty() && it.length <= max } && (limit == null || entries.size <= limit)
     }
     return when (field) {
-        BookFormField.TITLE -> if (title.trim().length !in 1..255) "Укажите название: до 255 символов" else null
-        BookFormField.AUTHORS -> if (!names(authors, 200)) "Укажите авторов через запятую" else null
-        BookFormField.GENRES -> if (!names(genres, 80, 10)) "Укажите от 1 до 10 жанров через запятую" else null
-        BookFormField.PUBLISHER -> if (publisher.trim().length !in 1..200) "Укажите издательство: до 200 символов" else null
-        BookFormField.YEAR -> if (year.toIntOrNull() !in 1..2100) "Укажите год от 1 до 2100" else null
-        BookFormField.COPIES -> if (copies.toIntOrNull() == null || copies.toIntOrNull()!! < 0) "Укажите неотрицательное количество" else null
-        BookFormField.ISBN -> if (isbn.isNotBlank() && !Regex("(?:[0-9Xx -]{10,32})").matches(isbn)) "Проверьте формат ISBN" else null
-        BookFormField.SERIES -> if (series.trim().length > 200) "Не более 200 символов" else null
-        BookFormField.DESCRIPTION -> if (description.trim().length > 5000) "Не более 5000 символов" else null
+        BookFormField.TITLE -> if (title.trim().length !in 1..255) R.string.book_error_title else null
+        BookFormField.AUTHORS -> if (!names(authors, 200)) R.string.book_error_authors else null
+        BookFormField.GENRES -> if (!names(genres, 80, 10)) R.string.book_error_genres else null
+        BookFormField.PUBLISHER -> if (publisher.trim().length !in 1..200) R.string.book_error_publisher else null
+        BookFormField.YEAR -> if (year.toIntOrNull() !in 1..2100) R.string.book_error_year else null
+        BookFormField.COPIES -> if (copies.toIntOrNull() == null || copies.toIntOrNull()!! < 0) R.string.book_error_copies else null
+        BookFormField.ISBN -> if (isbn.isNotBlank() && !Regex("(?:[0-9Xx -]{10,32})").matches(isbn)) R.string.book_error_isbn else null
+        BookFormField.SERIES -> if (series.trim().length > 200) R.string.book_error_series else null
+        BookFormField.DESCRIPTION -> if (description.trim().length > 5000) R.string.book_error_description else null
     }
 }
 fun BookForm.isValid(): Boolean = BookFormField.entries.all { fieldError(it) == null }
@@ -62,12 +63,12 @@ data class CatalogState(
     val selectedGenres: Set<UUID> = emptySet(), val filtersOpen: Boolean = false,
     val sort: BookSort = BookSort.DEFAULT,
     val loading: Boolean = false, val loadingMore: Boolean = false, val hasMore: Boolean = false,
-    val error: String? = null, val detail: BookDetail? = null, val detailOpen: Boolean = false,
-    val detailLoading: Boolean = false, val detailError: String? = null, val favoriteBusy: Boolean = false, val favoriteError: String? = null,
+    val error: Int? = null, val detail: BookDetail? = null, val detailOpen: Boolean = false,
+    val detailLoading: Boolean = false, val detailError: Int? = null, val favoriteBusy: Boolean = false, val favoriteError: Int? = null,
     val archived: Boolean = false, val form: BookForm? = null, val editingId: UUID? = null,
-    val actionBusy: Boolean = false, val actionError: String? = null, val archiveConfirmation: Boolean = false,
+    val actionBusy: Boolean = false, val actionError: Int? = null, val archiveConfirmation: Boolean = false,
     val touchedFormFields: Set<BookFormField> = emptySet(),
-    val coverUri: String? = null, val coverFailure: String? = null,
+    val coverUri: String? = null, val coverFailure: Int? = null,
     val coverRefreshRequired: Boolean = false, val savedBookPendingCover: BookDetail? = null,
 )
 sealed interface CatalogIntent {
@@ -150,7 +151,7 @@ class CatalogViewModel(private val listBooks: ListBooks, private val getBook: Ge
         is CatalogIntent.ChangeForm -> mutableState.update { it.copy(form = intent.form, touchedFormFields = intent.field?.let { field -> it.touchedFormFields + field } ?: it.touchedFormFields) }
         CatalogIntent.CloseForm -> if (!state.value.actionBusy) { val saved = state.value.savedBookPendingCover; if (saved != null) finishBook(saved) else { selectedCover = null; mutableState.update { it.copy(form = null, actionError = null, coverUri = null) } } }
         CatalogIntent.SaveBook -> saveBook()
-        is CatalogIntent.SelectCover -> if (!state.value.actionBusy && !state.value.coverRefreshRequired) { selectedCover = intent.image; mutableState.update { it.copy(coverUri = intent.uri, coverFailure = if (it.savedBookPendingCover != null) "Книга сохранена. Загрузите выбранную обложку." else null) } }
+        is CatalogIntent.SelectCover -> if (!state.value.actionBusy && !state.value.coverRefreshRequired) { selectedCover = intent.image; mutableState.update { it.copy(coverUri = intent.uri, coverFailure = if (it.savedBookPendingCover != null) R.string.ui_kniga_sohranena_zagruzite_vybrannuyu_oblozhku else null) } }
         CatalogIntent.RemoveCover -> if (!state.value.actionBusy && state.value.savedBookPendingCover == null) { selectedCover = null; mutableState.update { it.copy(coverUri = null) } }
         CatalogIntent.RetryCover -> if (!state.value.actionBusy) state.value.savedBookPendingCover?.let { book -> val refreshOnly = state.value.coverRefreshRequired; mutableState.update { it.copy(actionBusy = true) }; viewModelScope.launch { processCover(book, refreshOnly) } }
         CatalogIntent.ContinueWithoutCover -> if (!state.value.actionBusy) state.value.savedBookPendingCover?.let(::finishBook)
@@ -219,15 +220,15 @@ class CatalogViewModel(private val listBooks: ListBooks, private val getBook: Ge
         } }
     }
     private fun message(error: BookError) = when (error) {
-        BookError.TemporaryFailure -> "Нет связи с сервером. Проверьте подключение и повторите попытку."
-        BookError.BookNotFound -> "Книга не найдена."
-        BookError.InvalidSession -> "Сессия завершена. Войдите снова."
-        BookError.AccountNotApproved -> "Аккаунт ещё не подтверждён."
-        BookError.BookHasActiveReservations -> "У книги есть активные заявки. Завершите их перед архивированием."
-        BookError.StockBelowCommitted -> "Количество экземпляров меньше числа зарезервированных и выданных книг."
-        is BookError.IsbnAlreadyExists -> "Книга с таким ISBN уже существует."
-        BookError.InvalidData -> "Проверьте заполнение полей книги."
-        else -> "Не удалось загрузить данные. Попробуйте ещё раз."
+        BookError.TemporaryFailure -> R.string.ui_net_svyazi_s_serverom_proverte_podklyuchenie_i_povtorit_2
+        BookError.BookNotFound -> R.string.ui_kniga_ne_naydena
+        BookError.InvalidSession -> R.string.ui_sessiya_zavershena_voydite_snova
+        BookError.AccountNotApproved -> R.string.ui_akkaunt_eschyo_ne_podtverzhdyon
+        BookError.BookHasActiveReservations -> R.string.ui_u_knigi_est_aktivnye_zayavki_zavershite_ih_pered_arhivi
+        BookError.StockBelowCommitted -> R.string.ui_kolichestvo_ekzemplyarov_menshe_chisla_zarezervirovanny
+        is BookError.IsbnAlreadyExists -> R.string.ui_kniga_s_takim_isbn_uzhe_suschestvuet
+        BookError.InvalidData -> R.string.ui_proverte_zapolnenie_poley_knigi
+        else -> R.string.ui_ne_udalos_zagruzit_dannye_poprobuyte_eschyo_raz
     }
 
     private fun saveBook() {
@@ -236,7 +237,7 @@ class CatalogViewModel(private val listBooks: ListBooks, private val getBook: Ge
         if (!form.isValid()) { mutableState.update { it.copy(touchedFormFields = BookFormField.entries.toSet()) }; return }
         val year = form.year.toIntOrNull(); val copies = form.copies.toIntOrNull()
         if (year == null || copies == null || form.title.isBlank() || form.authors.isBlank() || form.genres.isBlank() || form.publisher.isBlank()) {
-            mutableState.update { it.copy(actionError = "Заполните название, автора, жанр, издательство, год и количество экземпляров.") }; return
+            mutableState.update { it.copy(actionError = R.string.ui_zapolnite_nazvanie_avtora_zhanr_izdatelstvo_god_i_kolic) }; return
         }
         val authors = form.authors.split(',').map(String::trim).filter(String::isNotEmpty)
         val genres = form.genres.split(',').map(String::trim).filter(String::isNotEmpty)
@@ -270,15 +271,15 @@ class CatalogViewModel(private val listBooks: ListBooks, private val getBook: Ge
             val result = if (image != null && uploadBookCover != null) uploadBookCover.invoke(book.summary.id, image) else BookCoverUploadResult.PreparationFailed
             if (result != BookCoverUploadResult.Success) {
                 val message = when (result) {
-                    BookCoverUploadResult.PreparationFailed -> "Не удалось обработать изображение. Выберите другой файл."
-                    BookCoverUploadResult.NetworkFailure -> "Нет связи с сервером. Повторите загрузку обложки."
+                    BookCoverUploadResult.PreparationFailed -> R.string.ui_ne_udalos_obrabotat_izobrazhenie_vyberite_drugoy_fayl
+                    BookCoverUploadResult.NetworkFailure -> R.string.ui_net_svyazi_s_serverom_povtorite_zagruzku_oblozhki
                     is BookCoverUploadResult.ServerRejected -> when (result.error) {
-                        BookCoverServerError.InvalidSession -> "Сессия завершена. Войдите снова."
-                        BookCoverServerError.InvalidImage, BookCoverServerError.UnsupportedMediaType -> "Формат изображения не поддерживается."
-                        BookCoverServerError.PayloadTooLarge -> "Изображение слишком большое."
-                        else -> "Не удалось загрузить обложку. Попробуйте ещё раз."
+                        BookCoverServerError.InvalidSession -> R.string.ui_sessiya_zavershena_voydite_snova
+                        BookCoverServerError.InvalidImage, BookCoverServerError.UnsupportedMediaType -> R.string.ui_format_izobrazheniya_ne_podderzhivaetsya
+                        BookCoverServerError.PayloadTooLarge -> R.string.ui_izobrazhenie_slishkom_bolshoe
+                        else -> R.string.ui_ne_udalos_zagruzit_oblozhku_poprobuyte_eschyo_raz
                     }
-                    else -> "Не удалось загрузить обложку."
+                    else -> R.string.ui_ne_udalos_zagruzit_oblozhku_2
                 }
                 mutableState.update { it.copy(actionBusy = false, coverFailure = message, coverRefreshRequired = false) }
                 if (result is BookCoverUploadResult.ServerRejected && result.error == BookCoverServerError.InvalidSession) effectChannel.send(CatalogEffect.SignInRequired)
@@ -289,7 +290,7 @@ class CatalogViewModel(private val listBooks: ListBooks, private val getBook: Ge
         when (val result = getBook(book.summary.id)) {
             is BookResult.Success -> finishBook(result.value)
             is BookResult.Failure -> {
-                mutableState.update { it.copy(actionBusy = false, coverFailure = "Обложка загружена, но не удалось обновить карточку книги. Повторите обновление.", coverRefreshRequired = true) }
+                mutableState.update { it.copy(actionBusy = false, coverFailure = R.string.ui_oblozhka_zagruzhena_no_ne_udalos_obnovit_kartochku_knig, coverRefreshRequired = true) }
                 if (result.error == BookError.InvalidSession) effectChannel.send(CatalogEffect.SignInRequired)
             }
         }
