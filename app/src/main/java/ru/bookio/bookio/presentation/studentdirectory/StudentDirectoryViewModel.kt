@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.studentdirectory
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -40,7 +42,8 @@ sealed interface StudentDirectoryIntent {
 }
 sealed interface StudentDirectoryEffect { data object SignInRequired : StudentDirectoryEffect }
 
-class StudentDirectoryViewModel(private val list: ListStudents, private val get: GetStudent, private val update: UpdateStudent) : ViewModel() {
+@HiltViewModel
+class StudentDirectoryViewModel @Inject constructor(private val list: ListStudents, private val get: GetStudent, private val update: UpdateStudent) : ViewModel() {
     private val mutableState = MutableStateFlow(StudentDirectoryState())
     val state = mutableState.asStateFlow()
     private val channel = Channel<StudentDirectoryEffect>(Channel.BUFFERED)

@@ -22,9 +22,8 @@ import androidx.navigation.compose.rememberNavController
 import ru.bookio.bookio.presentation.auth.ProfileScreen
 import ru.bookio.bookio.presentation.navigation.BookioRoutes
 import java.util.UUID
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import ru.bookio.bookio.di.AndroidAuthDependencies
+import dagger.hilt.android.AndroidEntryPoint
 import ru.bookio.bookio.data.local.selectedBookCover
 import ru.bookio.bookio.presentation.auth.AuthRoute
 import ru.bookio.bookio.presentation.auth.AuthViewModel
@@ -50,32 +49,13 @@ import ru.bookio.bookio.presentation.favorites.FavoritesRoute
 import ru.bookio.bookio.presentation.favorites.FavoritesViewModel
 import ru.bookio.bookio.presentation.reviews.ReviewsViewModel
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    companion object {
-        internal var stagingTestModelFactory: ViewModelProvider.Factory? = null
-    }
-
-    private fun screenModels(factory: ViewModelProvider.Factory): ViewModelProvider {
-        val testFactory = if (BuildConfig.DEBUG && BuildConfig.BUILD_TYPE == "staging") {
-            stagingTestModelFactory
-        } else null
-        return ViewModelProvider(this, testFactory ?: factory)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val dependencies = AndroidAuthDependencies.get(applicationContext)
-        val auth = screenModels(object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                require(modelClass == AuthViewModel::class.java)
-                return AuthViewModel(
-                    dependencies.login, dependencies.registerStudent, dependencies.restoreSession,
-                    dependencies.logout, dependencies.observeAuthSession, dependencies.deleteOwnAccount,
-                ) as T
-            }
-        })[AuthViewModel::class.java]
+        val models = ViewModelProvider(this)
+        val auth = models[AuthViewModel::class.java]
         setContent {
             BookioTheme {
                 val navController = rememberNavController()
@@ -100,37 +80,15 @@ class MainActivity : ComponentActivity() {
                 }
                 AuthRoute(auth, onAuthenticated = { resetNavigation = true; profileState.value = false }, onStudents = { navigate(BookioRoutes.STUDENTS) }, onReservations = { navigate(BookioRoutes.RESERVATIONS) }, onFavorites = { navigate(BookioRoutes.FAVORITES) }, onRequests = { navigate(BookioRoutes.REQUESTS) }, profileState = profileState, onProfileBack = { goBack() }, onCatalog = { resetCatalog = true; goToCatalog() }, profileAsDestination = true, activeContent = { session, _ ->
                     run {
-                        val catalogDependencies = AndroidAuthDependencies.getCatalog(applicationContext)
-                        val catalog = screenModels(object : ViewModelProvider.Factory {
-                            @Suppress("UNCHECKED_CAST")
-                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                require(modelClass == CatalogViewModel::class.java)
-                                return CatalogViewModel(catalogDependencies.listBooks, catalogDependencies.getBook, catalogDependencies.listGenres, catalogDependencies.createBook, catalogDependencies.updateBook, catalogDependencies.archiveBook, catalogDependencies.restoreBook, AndroidAuthDependencies.getUploadBookCover(applicationContext), AndroidAuthDependencies.getFavorites(applicationContext).addFavorite, AndroidAuthDependencies.getFavorites(applicationContext).removeFavorite) as T
-                            }
-                        }).get("catalog-${session.user.id}", CatalogViewModel::class.java)
+                        val catalog = models.get("catalog-${session.user.id}", CatalogViewModel::class.java)
                         if (resetCatalog) {
                             LaunchedEffect(Unit) {
                                 catalog.accept(CatalogIntent.CloseBook)
                                 resetCatalog = false
                             }
                         }
-                        val reviewDependencies = AndroidAuthDependencies.getReviews(applicationContext)
-                        val reviews = screenModels(object : ViewModelProvider.Factory {
-                            @Suppress("UNCHECKED_CAST")
-                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                require(modelClass == ReviewsViewModel::class.java)
-                                return ReviewsViewModel(reviewDependencies.listBookReviews, reviewDependencies.saveMyReview, reviewDependencies.deleteMyReview) as T
-                            }
-                        }).get("reviews-${session.user.id}", ReviewsViewModel::class.java)
-                        val reservationDependencies = AndroidAuthDependencies.getReservations(applicationContext)
-                        val decisions = AndroidAuthDependencies.getReservationDecisions(applicationContext)
-                        val reservations = screenModels(object : ViewModelProvider.Factory {
-                            @Suppress("UNCHECKED_CAST")
-                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                require(modelClass == ReservationViewModel::class.java)
-                                return ReservationViewModel(reservationDependencies.createReservation, reservationDependencies.listMyReservations, decisions.cancelReservation, reservationDependencies.getReservation) as T
-                            }
-                        }).get("reservations-${session.user.id}", ReservationViewModel::class.java)
+                        val reviews = models.get("reviews-${session.user.id}", ReviewsViewModel::class.java)
+                        val reservations = models.get("reservations-${session.user.id}", ReservationViewModel::class.java)
                         val issuedBooks by reservations.issuedBooks.collectAsStateWithLifecycle()
                         val requestedBooks by reservations.requestedBooks.collectAsStateWithLifecycle()
                         val issuedBooksStatus by reservations.issuedBooksStatus.collectAsStateWithLifecycle()
@@ -170,44 +128,17 @@ class MainActivity : ComponentActivity() {
                                     if (destination == BookioRoutes.PROFILE) {
                                         ProfileScreen(session = session, busy = authState.busy, onIntent = auth::accept, onBack = { goBack() }, onStudents = { navigate(BookioRoutes.STUDENTS) }, onReservations = { navigate(BookioRoutes.RESERVATIONS) }, onRequests = { navigate(BookioRoutes.REQUESTS) }, onFavorites = { navigate(BookioRoutes.FAVORITES) }, onCatalog = { resetCatalog = true; goToCatalog() })
                                     } else if (session.user.role == UserRole.LIBRARIAN && destination == BookioRoutes.APPROVALS) {
-                                        val approvals = screenModels(object : ViewModelProvider.Factory {
-                                            @Suppress("UNCHECKED_CAST")
-                                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                                require(modelClass == StudentApprovalViewModel::class.java)
-                                                return StudentApprovalViewModel(dependencies.loadPendingStudents, dependencies.decideStudentRegistration) as T
-                                            }
-                                        }).get("approvals-${session.user.id}", StudentApprovalViewModel::class.java)
+                                        val approvals = models.get("approvals-${session.user.id}", StudentApprovalViewModel::class.java)
                                         StudentApprovalRoute(approvals, onBack = { goBack() }, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onProfile = { navigate(BookioRoutes.PROFILE) }, onRequests = { navigate(BookioRoutes.REQUESTS) }, onCatalog = { navigate(BookioRoutes.CATALOG) })
                                     } else if (session.user.role == UserRole.LIBRARIAN && destination == BookioRoutes.STUDENTS) {
-                                        val directory = AndroidAuthDependencies.getStudentDirectory(applicationContext)
-                                        val students = screenModels(object : ViewModelProvider.Factory {
-                                            @Suppress("UNCHECKED_CAST")
-                                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                                require(modelClass == StudentDirectoryViewModel::class.java)
-                                                return StudentDirectoryViewModel(directory.listStudents, directory.getStudent, directory.updateStudent) as T
-                                            }
-                                        }).get("directory-${session.user.id}", StudentDirectoryViewModel::class.java)
+                                        val students = models.get("directory-${session.user.id}", StudentDirectoryViewModel::class.java)
                                         StudentDirectoryRoute(students, onCatalog = { navigate(BookioRoutes.CATALOG) }, onRequests = { navigate(BookioRoutes.REQUESTS) }, onProfile = { navigate(BookioRoutes.PROFILE) }, onApprovals = { navigate(BookioRoutes.APPROVALS) }, onSignInRequired = { auth.accept(AuthIntent.Restore) })
                                     } else if (session.user.role == UserRole.LIBRARIAN && destination == BookioRoutes.REQUESTS) {
-                                        val requests = screenModels(object : ViewModelProvider.Factory {
-                                            @Suppress("UNCHECKED_CAST")
-                                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                                require(modelClass == LibrarianRequestsViewModel::class.java)
-                                                val circulation = AndroidAuthDependencies.getReservationCirculation(applicationContext)
-                                                return LibrarianRequestsViewModel(reservationDependencies.listReservations, reservationDependencies.getReservation, decisions.approveReservation, decisions.rejectReservation, decisions.cancelReservation, circulation.issueReservation, circulation.completeReservation) as T
-                                            }
-                                        }).get("requests-${session.user.id}", LibrarianRequestsViewModel::class.java)
+                                        val requests = models.get("requests-${session.user.id}", LibrarianRequestsViewModel::class.java)
                                         LaunchedEffect(requests) { requests.accept(LibrarianRequestsIntent.OpenList) }
                                         LibrarianRequestsRoute(requests, onCatalog = { navigate(BookioRoutes.CATALOG); catalog.accept(CatalogIntent.Retry) }, onStudents = { navigate(BookioRoutes.STUDENTS) }, onProfile = { navigate(BookioRoutes.PROFILE) }, onSignInRequired = { auth.accept(AuthIntent.Restore) })
                                     } else if (session.user.role == UserRole.STUDENT && destination == BookioRoutes.FAVORITES) {
-                                        val favoritesDependencies = AndroidAuthDependencies.getFavorites(applicationContext)
-                                        val favorites = screenModels(object : ViewModelProvider.Factory {
-                                            @Suppress("UNCHECKED_CAST")
-                                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                                require(modelClass == FavoritesViewModel::class.java)
-                                                return FavoritesViewModel(favoritesDependencies.listFavorites) as T
-                                            }
-                                        }).get("favorites-${session.user.id}", FavoritesViewModel::class.java)
+                                        val favorites = models.get("favorites-${session.user.id}", FavoritesViewModel::class.java)
                                         FavoritesRoute(favorites, onCatalog = { catalog.accept(CatalogIntent.CloseBook); goToCatalog() }, onProfile = { navigate(BookioRoutes.PROFILE) }, onReservations = { navigate(BookioRoutes.RESERVATIONS) }, onBook = { id -> navigate(BookioRoutes.book(id)) }, onSignInRequired = { auth.accept(AuthIntent.Restore) })
                                     } else if (session.user.role == UserRole.STUDENT && destination == BookioRoutes.RESERVATIONS) {
                                         ReservationRoute(reservations, onBack = { goBack(); catalog.accept(CatalogIntent.RetryBook); catalog.accept(CatalogIntent.Retry) }, onProfile = { navigate(BookioRoutes.PROFILE) }, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onFavorites = { navigate(BookioRoutes.FAVORITES) }, reviewsViewModel = reviews, onCatalog = { catalog.accept(CatalogIntent.CloseBook); goToCatalog() })

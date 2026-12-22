@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.studentapproval
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import ru.bookio.bookio.R
 
 import androidx.lifecycle.ViewModel
@@ -43,7 +45,8 @@ sealed interface StudentApprovalIntent {
 
 sealed interface StudentApprovalEffect { data object SignInRequired : StudentApprovalEffect }
 
-class StudentApprovalViewModel(
+@HiltViewModel
+class StudentApprovalViewModel @Inject constructor(
     private val loadPending: LoadPendingStudents,
     private val decide: DecideStudentRegistration,
 ) : ViewModel() {

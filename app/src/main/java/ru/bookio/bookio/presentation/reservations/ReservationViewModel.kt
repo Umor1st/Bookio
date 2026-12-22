@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.reservations
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -52,7 +54,8 @@ sealed interface ReservationEffect {
     data object Created : ReservationEffect
 }
 
-class ReservationViewModel(private val create: CreateReservation, private val list: ListMyReservations, private val cancel: CancelReservation, private val get: GetReservation) : ViewModel() {
+@HiltViewModel
+class ReservationViewModel @Inject constructor(private val create: CreateReservation, private val list: ListMyReservations, private val cancel: CancelReservation, private val get: GetReservation) : ViewModel() {
     private val mutableState = MutableStateFlow(ReservationState())
     val state = mutableState.asStateFlow()
     private val effectChannel = Channel<ReservationEffect>(Channel.BUFFERED)

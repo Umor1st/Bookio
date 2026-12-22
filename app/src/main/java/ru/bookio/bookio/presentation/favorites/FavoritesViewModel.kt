@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.favorites
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import ru.bookio.bookio.R
 
 import androidx.lifecycle.ViewModel
@@ -20,7 +22,8 @@ data class FavoritesState(val books: List<BookSummary> = emptyList(), val loadin
 sealed interface FavoritesIntent { data object Load : FavoritesIntent; data object LoadMore : FavoritesIntent }
 sealed interface FavoritesEffect { data object SignInRequired : FavoritesEffect }
 
-class FavoritesViewModel(private val listFavorites: ListFavorites) : ViewModel() {
+@HiltViewModel
+class FavoritesViewModel @Inject constructor(private val listFavorites: ListFavorites) : ViewModel() {
     private val mutableState = MutableStateFlow(FavoritesState())
     val state = mutableState.asStateFlow()
     private val channel = Channel<FavoritesEffect>(Channel.BUFFERED)

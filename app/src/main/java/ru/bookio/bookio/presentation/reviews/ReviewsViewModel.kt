@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.reviews
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -46,7 +48,8 @@ sealed interface ReviewsEffect {
     data class Updated(val bookId: UUID, val result: ReviewWriteResult) : ReviewsEffect
     data class RefreshBook(val bookId: UUID) : ReviewsEffect
 }
-class ReviewsViewModel(private val list: ListBookReviews, private val save: SaveMyReview, private val delete: DeleteMyReview) : ViewModel() {
+@HiltViewModel
+class ReviewsViewModel @Inject constructor(private val list: ListBookReviews, private val save: SaveMyReview, private val delete: DeleteMyReview) : ViewModel() {
     private val mutableState = MutableStateFlow(ReviewsState())
     val state = mutableState.asStateFlow()
     private val channel = Channel<ReviewsEffect>(Channel.BUFFERED)

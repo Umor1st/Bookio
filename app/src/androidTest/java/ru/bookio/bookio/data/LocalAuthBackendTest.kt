@@ -1,34 +1,42 @@
 package ru.bookio.bookio.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
 import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.time.Clock
 import ru.bookio.bookio.BuildConfig
-import ru.bookio.bookio.di.AndroidAuthDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.UserRole
+import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.AuthResult
 import ru.bookio.bookio.domain.repository.LogoutResult
 import ru.bookio.bookio.domain.repository.RegisterStudentParams
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
+import ru.bookio.bookio.domain.usecase.GetCurrentSession
 
+@HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
 class LocalAuthBackendTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @Inject lateinit var auth: AuthRepository
+    @Inject lateinit var getCurrentSession: GetCurrentSession
+
     @Test
     fun registersRestoresAndLogsOutAgainstLocalBackend() = runBlocking {
         assumeTrue(
             "This test requires Debug and the local Backend through adb reverse",
             BuildConfig.BUILD_TYPE == "debug" && BuildConfig.API_ORIGIN == "http://127.0.0.1:8080",
         )
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val auth = AndroidAuthDependencies.get(context)
+        hilt.inject()
         try {
             assertEquals(LogoutResult.SUCCESS, auth.logout())
 
@@ -54,7 +62,7 @@ class LocalAuthBackendTest {
             assertEquals(registered.expiresAt, restored.expiresAt)
 
             assertEquals(LogoutResult.SUCCESS, auth.logout())
-            assertTrue("Logout must clear the local session", auth.getCurrentSession() == null)
+            assertTrue("Logout must clear the local session", getCurrentSession() == null)
             assertTrue("Restore after logout must return NoSession", auth.restoreSession() == RestoreSessionResult.NoSession)
         } finally {
             assertEquals("Test session cleanup must succeed", LogoutResult.SUCCESS, auth.logout())
