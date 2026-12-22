@@ -25,6 +25,21 @@ import ru.bookio.bookio.domain.repository.ReservationResult
 import ru.bookio.bookio.domain.repository.ReviewError
 import ru.bookio.bookio.domain.repository.ReviewResult
 import ru.bookio.bookio.domain.repository.SaveMyReviewParams
+import ru.bookio.bookio.domain.usecase.ApproveReservation
+import ru.bookio.bookio.domain.usecase.ArchiveBook
+import ru.bookio.bookio.domain.usecase.CompleteReservation
+import ru.bookio.bookio.domain.usecase.CreateReservation
+import ru.bookio.bookio.domain.usecase.DeleteMyReview
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.IssueReservation
+import ru.bookio.bookio.domain.usecase.ListBookReviews
+import ru.bookio.bookio.domain.usecase.ListMyReservations
+import ru.bookio.bookio.domain.usecase.RestoreBook
+import ru.bookio.bookio.domain.usecase.SaveMyReview
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
+import ru.bookio.bookio.fixtures.defaultFakeBooks
+import ru.bookio.bookio.fixtures.defaultFakeUsers
 
 class FakeReviewsTest {
     private val users = defaultFakeUsers()
@@ -34,15 +49,15 @@ class FakeReviewsTest {
     }
     private val auth = FakeAuthRepository(users + otherStudents)
     private var time = Instant.parse("2026-12-01T10:00:00Z")
-    private val dependencies = FakeCatalogDependencies(auth, now = { time })
-    private val reviews = dependencies.reviews
+    private val fixture = FakeCatalogFixture(auth, now = { time })
+    private val reviews = fixture.bookRepository
     private val bookId = defaultFakeBooks().first().summary.id
     private val draft = SaveMyReviewParams(bookId, ReviewRating.FIVE, "  Советую прочитать.  ")
 
     @Test fun requiresActualIssueForThisStudentAndBook() = runBlocking {
-        assertEquals(ReviewResult.Failure(ReviewError.INVALID_SESSION), reviews.listBookReviews(bookId))
+        assertEquals(ReviewResult.Failure(ReviewError.INVALID_SESSION), ListBookReviews(reviews)(bookId))
         login("pending")
-        assertEquals(ReviewResult.Failure(ReviewError.ACCOUNT_NOT_APPROVED), reviews.listBookReviews(bookId))
+        assertEquals(ReviewResult.Failure(ReviewError.ACCOUNT_NOT_APPROVED), ListBookReviews(reviews)(bookId))
 
         login("student")
         assertNoReviewPermission()
@@ -50,106 +65,106 @@ class FakeReviewsTest {
         assertNoReviewPermission()
         login("librarian")
         approve(reservationId)
-        assertEquals(ReviewResult.Failure(ReviewError.FORBIDDEN), reviews.saveMyReview(draft))
+        assertEquals(ReviewResult.Failure(ReviewError.FORBIDDEN), SaveMyReview(reviews)(draft))
         login("student")
         assertNoReviewPermission()
 
         login("librarian")
-        reservationSuccess(dependencies.reservationCirculation.issueReservation(reservationId))
+        reservationSuccess(IssueReservation(fixture.reservationRepository)(reservationId))
         login("student5")
         assertNoReviewPermission()
         login("student")
         assertTrue(card().canReview)
         assertFalse(card(defaultFakeBooks()[1].summary.id).canReview)
-        assertEquals(CatalogPage<BookReview>(emptyList(), 0, 20, 0), reviewSuccess(reviews.listBookReviews(bookId)))
+        assertEquals(CatalogPage<BookReview>(emptyList(), 0, 20, 0), reviewSuccess(ListBookReviews(reviews)(bookId)))
     }
 
     @Test fun savesOneReviewAndKeepsIdentityAndDatesOnNormalizedRetry() = runBlocking {
         val reservationId = borrowAndReturn("student")
         assertTrue(card().canReview)
-        assertEquals(ReviewResult.Failure(ReviewError.INVALID_DATA), reviews.saveMyReview(draft.copy(text = "  ")))
-        assertEquals(ReviewResult.Failure(ReviewError.INVALID_DATA), reviews.saveMyReview(draft.copy(text = "x".repeat(1001))))
-        val saved = reviewSuccess(reviews.saveMyReview(draft))
+        assertEquals(ReviewResult.Failure(ReviewError.INVALID_DATA), SaveMyReview(reviews)(draft.copy(text = "  ")))
+        assertEquals(ReviewResult.Failure(ReviewError.INVALID_DATA), SaveMyReview(reviews)(draft.copy(text = "x".repeat(1001))))
+        val saved = reviewSuccess(SaveMyReview(reviews)(draft))
         val review = checkNotNull(saved.myReview)
         assertEquals(BookReview(review.id, "Анна П.", bookId, 5, "Советую прочитать.", time, time), review)
         assertEquals(ReviewWriteResult(review, 5.0, 1), saved)
         assertEquals(review, card().myReview)
         assertEquals(5.0, card().summary.averageRating)
         assertTrue(history(reservationId).hasMyReview)
-        assertEquals(listOf(review), reviewSuccess(reviews.listBookReviews(bookId)).items)
+        assertEquals(listOf(review), reviewSuccess(ListBookReviews(reviews)(bookId)).items)
 
         time += 1.minutes
-        assertEquals(saved, reviewSuccess(reviews.saveMyReview(draft.copy(text = review.text))))
+        assertEquals(saved, reviewSuccess(SaveMyReview(reviews)(draft.copy(text = review.text))))
         login("librarian")
         assertFalse(card().canReview)
         assertNull(card().myReview)
-        assertEquals(listOf(review), reviewSuccess(reviews.listBookReviews(bookId)).items)
+        assertEquals(listOf(review), reviewSuccess(ListBookReviews(reviews)(bookId)).items)
     }
 
     @Test fun updatesRoundedAggregatesWithoutChangingReviewOrderOrCount() = runBlocking {
         borrowAndReturn("student")
-        val first = checkNotNull(reviewSuccess(reviews.saveMyReview(draft)).myReview)
+        val first = checkNotNull(reviewSuccess(SaveMyReview(reviews)(draft)).myReview)
         otherStudents.forEach { other ->
             time += 1.minutes
             borrowAndReturn(other.login)
-            reviewSuccess(reviews.saveMyReview(draft.copy(rating = ReviewRating.FOUR)))
+            reviewSuccess(SaveMyReview(reviews)(draft.copy(rating = ReviewRating.FOUR)))
         }
         assertEquals(4.3, card().summary.averageRating)
         login("student")
         time += 1.minutes
         val edited = first.copy(rating = 2, updatedAt = time)
-        val result = reviewSuccess(reviews.saveMyReview(draft.copy(rating = ReviewRating.TWO)))
+        val result = reviewSuccess(SaveMyReview(reviews)(draft.copy(rating = ReviewRating.TWO)))
         assertEquals(ReviewWriteResult(edited, 3.5, 4), result)
         assertEquals(edited, card().myReview)
         assertEquals(3.5, card().summary.averageRating)
         assertEquals(4, card().summary.reviewCount)
-        val lastPage = reviewSuccess(reviews.listBookReviews(bookId, limit = 1, offset = 3))
+        val lastPage = reviewSuccess(ListBookReviews(reviews)(bookId, limit = 1, offset = 3))
         assertEquals(CatalogPage(listOf(edited), 4, 1, 3), lastPage)
-        assertEquals(ReviewResult.Failure(ReviewError.INVALID_DATA), reviews.listBookReviews(bookId, limit = 101))
+        assertEquals(ReviewResult.Failure(ReviewError.INVALID_DATA), ListBookReviews(reviews)(bookId, limit = 101))
     }
 
     @Test fun deletesOnlyOwnReviewAndClearsAggregatesAfterLastDeletion() = runBlocking {
         val reservationId = borrowAndReturn("student")
-        reviewSuccess(reviews.saveMyReview(draft))
+        reviewSuccess(SaveMyReview(reviews)(draft))
         login("student5")
-        assertEquals(ReviewWriteResult(null, 5.0, 1), reviewSuccess(reviews.deleteMyReview(bookId)))
+        assertEquals(ReviewWriteResult(null, 5.0, 1), reviewSuccess(DeleteMyReview(reviews)(bookId)))
         login("student")
-        assertEquals(ReviewWriteResult(null, null, 0), reviewSuccess(reviews.deleteMyReview(bookId)))
-        assertEquals(ReviewWriteResult(null, null, 0), reviewSuccess(reviews.deleteMyReview(bookId)))
+        assertEquals(ReviewWriteResult(null, null, 0), reviewSuccess(DeleteMyReview(reviews)(bookId)))
+        assertEquals(ReviewWriteResult(null, null, 0), reviewSuccess(DeleteMyReview(reviews)(bookId)))
         assertNull(card().myReview)
         assertNull(card().summary.averageRating)
         assertEquals(0, card().summary.reviewCount)
         assertTrue(card().canReview)
         assertFalse(history(reservationId).hasMyReview)
-        assertTrue(reviewSuccess(reviews.listBookReviews(bookId)).items.isEmpty())
+        assertTrue(reviewSuccess(ListBookReviews(reviews)(bookId)).items.isEmpty())
     }
 
     @Test fun deletesOwnArchivedReviewFromHistoryWithoutRemovingOtherReviews() = runBlocking {
         val firstReservation = borrowAndReturn("student")
-        reviewSuccess(reviews.saveMyReview(draft))
+        reviewSuccess(SaveMyReview(reviews)(draft))
         borrowAndReturn("student5")
-        val otherReview = checkNotNull(reviewSuccess(reviews.saveMyReview(draft.copy(rating = ReviewRating.THREE))).myReview)
+        val otherReview = checkNotNull(reviewSuccess(SaveMyReview(reviews)(draft.copy(rating = ReviewRating.THREE))).myReview)
 
         login("librarian")
-        assertTrue(dependencies.catalog.archiveBook(bookId) is BookResult.Success)
-        assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), reviews.listBookReviews(bookId))
+        assertTrue(ArchiveBook(fixture.bookRepository)(bookId) is BookResult.Success)
+        assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), ListBookReviews(reviews)(bookId))
         login("student")
         assertTrue(history(firstReservation).reservation.book.archived)
         assertTrue(history(firstReservation).hasMyReview)
-        assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), reviews.saveMyReview(draft))
-        assertEquals(ReviewWriteResult(null, 3.0, 1), reviewSuccess(reviews.deleteMyReview(bookId)))
+        assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), SaveMyReview(reviews)(draft))
+        assertEquals(ReviewWriteResult(null, 3.0, 1), reviewSuccess(DeleteMyReview(reviews)(bookId)))
         assertFalse(history(firstReservation).hasMyReview)
-        assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), reviews.deleteMyReview(UUID(0, 1)))
+        assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), DeleteMyReview(reviews)(UUID(0, 1)))
 
         login("librarian")
-        assertTrue(dependencies.catalog.restoreBook(bookId) is BookResult.Success)
-        assertEquals(listOf(otherReview), reviewSuccess(reviews.listBookReviews(bookId)).items)
+        assertTrue(RestoreBook(fixture.bookRepository)(bookId) is BookResult.Success)
+        assertEquals(listOf(otherReview), reviewSuccess(ListBookReviews(reviews)(bookId)).items)
     }
 
     private suspend fun assertNoReviewPermission() {
         assertFalse(card().canReview)
         assertNull(card().myReview)
-        assertEquals(ReviewResult.Failure(ReviewError.REVIEW_NOT_ALLOWED), reviews.saveMyReview(draft))
+        assertEquals(ReviewResult.Failure(ReviewError.REVIEW_NOT_ALLOWED), SaveMyReview(reviews)(draft))
     }
 
     private suspend fun borrowAndReturn(login: String): UUID {
@@ -157,24 +172,24 @@ class FakeReviewsTest {
         val id = createReservation()
         login("librarian")
         approve(id)
-        reservationSuccess(dependencies.reservationCirculation.issueReservation(id))
-        reservationSuccess(dependencies.reservationCirculation.completeReservation(id))
+        reservationSuccess(IssueReservation(fixture.reservationRepository)(id))
+        reservationSuccess(CompleteReservation(fixture.reservationRepository)(id))
         login(login)
         return id
     }
 
     private suspend fun createReservation(): UUID = reservationSuccess(
-        dependencies.reservations.createReservation(CreateReservationParams(bookId, LoanDuration.DAYS_14)),
+        CreateReservation(fixture.reservationRepository)(CreateReservationParams(bookId, LoanDuration.DAYS_14)),
     ).reservation.id
 
     private suspend fun approve(id: UUID) {
-        reservationSuccess(dependencies.reservationDecisions.approveReservation(ApproveReservationParams(id, LoanDuration.DAYS_14)))
+        reservationSuccess(ApproveReservation(fixture.reservationRepository)(ApproveReservationParams(id, LoanDuration.DAYS_14)))
     }
 
-    private suspend fun card(id: UUID = bookId) = (dependencies.catalog.getBook(id) as BookResult.Success).value
+    private suspend fun card(id: UUID = bookId) = (GetBook(fixture.bookRepository)(id) as BookResult.Success).value
 
     private suspend fun history(id: UUID) = reservationSuccess(
-        dependencies.reservations.listMyReservations(MyReservationsQuery(ReservationGroup.COMPLETED)),
+        ListMyReservations(fixture.reservationRepository)(MyReservationsQuery(ReservationGroup.COMPLETED)),
     ).items.single { it.reservation.id == id }
 
     private suspend fun login(login: String) {

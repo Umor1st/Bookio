@@ -34,9 +34,6 @@ import ru.bookio.bookio.data.remote.AuthRemoteDataSource
 import ru.bookio.bookio.data.remote.BookRemoteDataSource
 import ru.bookio.bookio.data.remote.BookReviewResponse
 import ru.bookio.bookio.data.remote.configureBookioClient
-import ru.bookio.bookio.di.CatalogDependencies
-import ru.bookio.bookio.di.FavoritesDependencies
-import ru.bookio.bookio.di.ReviewDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.BookReview
 import ru.bookio.bookio.domain.model.BookStock
@@ -46,21 +43,36 @@ import ru.bookio.bookio.domain.model.Genre
 import ru.bookio.bookio.domain.model.ReviewRating
 import ru.bookio.bookio.domain.model.ReviewWriteResult
 import ru.bookio.bookio.domain.repository.AuthResult
+import ru.bookio.bookio.domain.repository.BookChange
 import ru.bookio.bookio.domain.repository.BookCoverServerError
 import ru.bookio.bookio.domain.repository.BookCoverUploadResult
-import ru.bookio.bookio.domain.repository.BookChange
 import ru.bookio.bookio.domain.repository.BookError
 import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.BookSort
 import ru.bookio.bookio.domain.repository.CreateBookParams
+import ru.bookio.bookio.domain.repository.FavoritesRepository
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
 import ru.bookio.bookio.domain.repository.ReviewError
+import ru.bookio.bookio.domain.repository.ReviewRepository
 import ru.bookio.bookio.domain.repository.ReviewResult
 import ru.bookio.bookio.domain.repository.SaveMyReviewParams
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.UpdateBookParams
+import ru.bookio.bookio.domain.usecase.AddFavorite
+import ru.bookio.bookio.domain.usecase.ArchiveBook
+import ru.bookio.bookio.domain.usecase.CreateBook
+import ru.bookio.bookio.domain.usecase.DeleteMyReview
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.ListBookReviews
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.domain.usecase.ListFavorites
+import ru.bookio.bookio.domain.usecase.ListGenres
+import ru.bookio.bookio.domain.usecase.RemoveFavorite
+import ru.bookio.bookio.domain.usecase.RestoreBook
+import ru.bookio.bookio.domain.usecase.SaveMyReview
+import ru.bookio.bookio.domain.usecase.UpdateBook
 import ru.bookio.bookio.domain.usecase.UploadBookCover
 
 class DefaultBookRepositoryTest {
@@ -81,7 +93,7 @@ class DefaultBookRepositoryTest {
         }) { _, _, _ ->
             assertEquals(
                 ReviewResult.Success(CatalogPage(listOf(first, second), 8, 2, 4)),
-                reviews.listBookReviews(BOOK_ID, limit = 2, offset = 4),
+                ListBookReviews(reviews)(BOOK_ID, limit = 2, offset = 4),
             )
         }
     }
@@ -111,14 +123,14 @@ class DefaultBookRepositoryTest {
         }, user = STUDENT) { _, _, _ ->
             assertEquals(
                 ReviewResult.Success(ReviewWriteResult(created, 3.8, 3)),
-                reviews.saveMyReview(SaveMyReviewParams(BOOK_ID, ReviewRating.FOUR, "  Текст  ")),
+                SaveMyReview(reviews)(SaveMyReviewParams(BOOK_ID, ReviewRating.FOUR, "  Текст  ")),
             )
-            assertEquals(ReviewResult.Success(CatalogPage(listOf(created), 3, 1, 0)), reviews.listBookReviews(BOOK_ID, 1))
+            assertEquals(ReviewResult.Success(CatalogPage(listOf(created), 3, 1, 0)), ListBookReviews(reviews)(BOOK_ID, 1))
             assertEquals(
                 ReviewResult.Success(ReviewWriteResult(edited, 4.1, 3)),
-                reviews.saveMyReview(SaveMyReviewParams(BOOK_ID, ReviewRating.FIVE, edited.text)),
+                SaveMyReview(reviews)(SaveMyReviewParams(BOOK_ID, ReviewRating.FIVE, edited.text)),
             )
-            assertEquals(ReviewResult.Success(CatalogPage(listOf(edited), 3, 1, 0)), reviews.listBookReviews(BOOK_ID, 1))
+            assertEquals(ReviewResult.Success(CatalogPage(listOf(edited), 3, 1, 0)), ListBookReviews(reviews)(BOOK_ID, 1))
             assertTrue(writes.isEmpty())
         }
     }
@@ -150,13 +162,13 @@ class DefaultBookRepositoryTest {
                 else -> error("Unexpected review request: ${request.method}")
             }
         }, user = STUDENT) { _, _, _ ->
-            assertEquals(ReviewResult.Success(ReviewWriteResult(null, 4.3, 3)), reviews.deleteMyReview(BOOK_ID))
+            assertEquals(ReviewResult.Success(ReviewWriteResult(null, 4.3, 3)), DeleteMyReview(reviews)(BOOK_ID))
             assertEquals(
                 ReviewResult.Success(CatalogPage(listOf(remaining), 3, 1, 0)),
-                reviews.listBookReviews(BOOK_ID, limit = 1),
+                ListBookReviews(reviews)(BOOK_ID, limit = 1),
             )
-            assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), reviews.listBookReviews(OTHER_GENRE_ID))
-            assertEquals(ReviewResult.Success(ReviewWriteResult(null, null, 0)), reviews.deleteMyReview(OTHER_GENRE_ID))
+            assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), ListBookReviews(reviews)(OTHER_GENRE_ID))
+            assertEquals(ReviewResult.Success(ReviewWriteResult(null, null, 0)), DeleteMyReview(reviews)(OTHER_GENRE_ID))
             assertTrue(deletions.isEmpty())
         }
     }
@@ -173,17 +185,17 @@ class DefaultBookRepositoryTest {
         )
         for ((status, code, error) in failures) {
             withCatalog({ apiError(status, code) }, user = STUDENT) { _, _, _ ->
-                assertEquals(ReviewResult.Failure(error), reviews.saveMyReview(params))
+                assertEquals(ReviewResult.Failure(error), SaveMyReview(reviews)(params))
             }
         }
         withCatalog({ apiError(HttpStatusCode.NotFound, "BOOK_NOT_FOUND") }, user = STUDENT) { _, _, _ ->
-            assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), reviews.deleteMyReview(BOOK_ID))
+            assertEquals(ReviewResult.Failure(ReviewError.BOOK_NOT_FOUND), DeleteMyReview(reviews)(BOOK_ID))
         }
         withCatalog({ respond("", HttpStatusCode.NoContent) }, user = STUDENT) { _, _, _ ->
-            assertEquals(ReviewResult.Failure(ReviewError.UNKNOWN), reviews.deleteMyReview(BOOK_ID))
+            assertEquals(ReviewResult.Failure(ReviewError.UNKNOWN), DeleteMyReview(reviews)(BOOK_ID))
         }
         withCatalog({ apiError(HttpStatusCode.Unauthorized, "INVALID_SESSION") }, user = STUDENT) { _, auth, tokens ->
-            assertEquals(ReviewResult.Failure(ReviewError.INVALID_SESSION), reviews.listBookReviews(BOOK_ID))
+            assertEquals(ReviewResult.Failure(ReviewError.INVALID_SESSION), ListBookReviews(reviews)(BOOK_ID))
             assertNull(auth.currentSession())
             assertNull(tokens.value)
         }
@@ -209,7 +221,7 @@ class DefaultBookRepositoryTest {
             val paused = book.copy(id = newerId, stock = BookStock(10, 2, 3, 5), acceptingReservations = false)
             assertEquals(
                 BookResult.Success(CatalogPage(listOf(paused, book), 11, 2, 4)),
-                favorites.listFavorites(limit = 2, offset = 4),
+                ListFavorites(favorites)(limit = 2, offset = 4),
             )
         }
     }
@@ -248,14 +260,14 @@ class DefaultBookRepositoryTest {
                 }
             }
         }, user = STUDENT) { catalog, _, _ ->
-            repeat(2) { assertEquals(BookResult.Success(Unit), favorites.addFavorite(BOOK_ID)) }
-            assertTrue((catalog.getBook(BOOK_ID) as BookResult.Success).value.isFavorite)
-            val added = (favorites.listFavorites() as BookResult.Success).value
+            repeat(2) { assertEquals(BookResult.Success(Unit), AddFavorite(favorites)(BOOK_ID)) }
+            assertTrue((GetBook(catalog)(BOOK_ID) as BookResult.Success).value.isFavorite)
+            val added = (ListFavorites(favorites)() as BookResult.Success).value
             assertEquals(listOf(BOOK_ID), added.items.map { it.id })
 
-            repeat(2) { assertEquals(BookResult.Success(Unit), favorites.removeFavorite(BOOK_ID)) }
-            assertFalse((catalog.getBook(BOOK_ID) as BookResult.Success).value.isFavorite)
-            assertEquals(BookResult.Success(CatalogPage(emptyList<BookSummary>(), 0, 20, 0)), favorites.listFavorites())
+            repeat(2) { assertEquals(BookResult.Success(Unit), RemoveFavorite(favorites)(BOOK_ID)) }
+            assertFalse((GetBook(catalog)(BOOK_ID) as BookResult.Success).value.isFavorite)
+            assertEquals(BookResult.Success(CatalogPage(emptyList<BookSummary>(), 0, 20, 0)), ListFavorites(favorites)())
             assertTrue(requests.isEmpty())
         }
     }
@@ -272,9 +284,9 @@ class DefaultBookRepositoryTest {
                 }
             }
         }, user = STUDENT) { _, auth, tokens ->
-            assertEquals(BookResult.Failure(BookError.BookNotFound), favorites.addFavorite(BOOK_ID))
-            assertEquals(BookResult.Failure(BookError.TemporaryFailure), favorites.removeFavorite(BOOK_ID))
-            assertEquals(BookResult.Failure(BookError.InvalidData), favorites.listFavorites(limit = 101, offset = -1))
+            assertEquals(BookResult.Failure(BookError.BookNotFound), AddFavorite(favorites)(BOOK_ID))
+            assertEquals(BookResult.Failure(BookError.TemporaryFailure), RemoveFavorite(favorites)(BOOK_ID))
+            assertEquals(BookResult.Failure(BookError.InvalidData), ListFavorites(favorites)(limit = 101, offset = -1))
             assertEquals(TOKEN, auth.currentSession()?.accessToken)
             assertEquals(TOKEN, tokens.value?.accessToken)
         }
@@ -313,9 +325,9 @@ class DefaultBookRepositoryTest {
             }
         }) { catalog, auth, _ ->
             val upload = coverUpload(auth) { webp }
-            assertEquals(oldUrl, (catalog.getBook(BOOK_ID) as BookResult.Success).value.summary.coverUrl)
+            assertEquals(oldUrl, (GetBook(catalog)(BOOK_ID) as BookResult.Success).value.summary.coverUrl)
             assertEquals(BookCoverUploadResult.Success, upload(BOOK_ID, COVER_SOURCE))
-            assertEquals(newUrl, (catalog.getBook(BOOK_ID) as BookResult.Success).value.summary.coverUrl)
+            assertEquals(newUrl, (GetBook(catalog)(BOOK_ID) as BookResult.Success).value.summary.coverUrl)
             assertTrue(requests.isEmpty())
         }
     }
@@ -370,7 +382,7 @@ class DefaultBookRepositoryTest {
             )
             json("""{"items":[{${summaryJson(reserved = 2, borrowed = 3)}}],"total":23,"limit":10,"offset":5}""")
         }) { catalog, _, _ ->
-            val page = (catalog.listBooks(BookListQuery(
+            val page = (ListBooks(catalog)(BookListQuery(
                 search = "Title", author = "Alice", publisher = "Press", year = 2020,
                 genreIds = setOf(GENRE_ID, OTHER_GENRE_ID), archived = true, limit = 10, offset = 5,
             )) as BookResult.Success).value
@@ -418,7 +430,7 @@ class DefaultBookRepositoryTest {
             json("""{"items":[$items],"total":9,"limit":3,"offset":$offset}""")
         }) { catalog, _, _ ->
             for (pageQuery in listOf(query, query.copy(sort = BookSort.RATING_ASC, offset = 0))) {
-                val page = (catalog.listBooks(pageQuery) as BookResult.Success).value
+                val page = (ListBooks(catalog)(pageQuery) as BookResult.Success).value
                 assertEquals(CatalogPage(page.items, 9, 3, pageQuery.offset), page)
                 assertEquals(listOf(BOOK_ID, unratedId, higherRatedId), page.items.map { it.id })
                 assertEquals(listOf(4.2, null, 4.8), page.items.map { it.averageRating })
@@ -437,7 +449,7 @@ class DefaultBookRepositoryTest {
         }) { catalog, _, _ ->
             assertEquals(
                 BookResult.Success(CatalogPage(listOf(Genre(GENRE_ID, "Fiction")), 3, 5, 2)),
-                catalog.listGenres(5, 2),
+                ListGenres(catalog)(5, 2),
             )
         }
     }
@@ -453,7 +465,7 @@ class DefaultBookRepositoryTest {
             """)
             json(detailJson(), HttpStatusCode.Created)
         }) { catalog, _, _ ->
-            val book = (catalog.createBook(CREATE) as BookResult.Success).value
+            val book = (CreateBook(catalog)(CREATE) as BookResult.Success).value
             assertEquals("Press", book.publisher)
             assertEquals(2020, book.publicationYear)
             assertEquals(NOW, book.createdAt)
@@ -478,7 +490,7 @@ class DefaultBookRepositoryTest {
             """)
             json(detailJson())
         }) { catalog, _, _ ->
-            val result = catalog.updateBook(BOOK_ID, UpdateBookParams(
+            val result = UpdateBook(catalog)(BOOK_ID, UpdateBookParams(
                 authors = BookChange.Set(listOf("Bob", "Alice")),
                 genres = BookChange.Set(listOf("Drama")),
                 totalCopies = BookChange.Set(0),
@@ -506,7 +518,7 @@ class DefaultBookRepositoryTest {
                 myReview = review,
             ))
         }, user = STUDENT) { catalog, _, _ ->
-            val book = (catalog.getBook(BOOK_ID) as BookResult.Success).value
+            val book = (GetBook(catalog)(BOOK_ID) as BookResult.Success).value
             assertEquals("https://test.invalid/cover.webp", book.summary.coverUrl)
             assertEquals(5.0, book.summary.averageRating)
             assertEquals(1, book.summary.reviewCount)
@@ -534,11 +546,11 @@ class DefaultBookRepositoryTest {
                 else -> json(detailJson(summary = summaryJson(accepting = false), isbn = "\"$ISBN\""))
             }
         }) { catalog, _, _ ->
-            assertEquals(BookResult.Success(Unit), catalog.archiveBook(BOOK_ID))
-            val archived = (catalog.getBook(BOOK_ID) as BookResult.Success).value
+            assertEquals(BookResult.Success(Unit), ArchiveBook(catalog)(BOOK_ID))
+            val archived = (GetBook(catalog)(BOOK_ID) as BookResult.Success).value
             assertEquals(NOW, archived.archivedAt)
             assertFalse(archived.summary.acceptingReservations)
-            val restored = (catalog.restoreBook(BOOK_ID) as BookResult.Success).value
+            val restored = (RestoreBook(catalog)(BOOK_ID) as BookResult.Success).value
             assertEquals(archived.copy(archivedAt = null), restored)
             assertEquals(BOOK_ID, restored.summary.id)
             assertEquals(ISBN, restored.isbn)
@@ -556,15 +568,15 @@ class DefaultBookRepositoryTest {
                 apiError(HttpStatusCode.Conflict, "ISBN_ALREADY_EXISTS", """{"bookId":"$BOOK_ID","archived":$archived}""")
             }
         }) { catalog, _, _ ->
-            val creation = catalog.createBook(CREATE.copy(isbn = ISBN)) as BookResult.Failure
+            val creation = CreateBook(catalog)(CREATE.copy(isbn = ISBN)) as BookResult.Failure
             val conflict = creation.error as BookError.IsbnAlreadyExists
             assertEquals(BookError.IsbnAlreadyExists(BOOK_ID, archived = true), conflict)
-            val existing = (catalog.getBook(conflict.bookId) as BookResult.Success).value
+            val existing = (GetBook(catalog)(conflict.bookId) as BookResult.Success).value
             assertEquals(ISBN, existing.isbn)
             assertEquals(NOW, existing.archivedAt)
             assertEquals(
                 BookResult.Failure(BookError.IsbnAlreadyExists(BOOK_ID, archived = false)),
-                catalog.updateBook(OTHER_GENRE_ID, UpdateBookParams(isbn = BookChange.Set(ISBN))),
+                UpdateBook(catalog)(OTHER_GENRE_ID, UpdateBookParams(isbn = BookChange.Set(ISBN))),
             )
         }
     }
@@ -579,9 +591,9 @@ class DefaultBookRepositoryTest {
         for ((code, details, expected) in cases) {
             withCatalog({ apiError(HttpStatusCode.Conflict, code, details) }) { catalog, _, _ ->
                 val result = if (code == "BOOK_HAS_ACTIVE_RESERVATIONS") {
-                    catalog.archiveBook(BOOK_ID)
+                    ArchiveBook(catalog)(BOOK_ID)
                 } else {
-                    catalog.updateBook(BOOK_ID, UpdateBookParams(totalCopies = BookChange.Set(0)))
+                    UpdateBook(catalog)(BOOK_ID, UpdateBookParams(totalCopies = BookChange.Set(0)))
                 }
                 assertEquals(BookResult.Failure(expected), result)
             }
@@ -594,8 +606,8 @@ class DefaultBookRepositoryTest {
             respond("Bad gateway", HttpStatusCode.BadGateway)
         }) { catalog, auth, tokens ->
             val expected = BookResult.Failure(BookError.TemporaryFailure)
-            assertEquals(expected, catalog.listBooks())
-            assertEquals(expected, catalog.createBook(CREATE))
+            assertEquals(expected, ListBooks(catalog)())
+            assertEquals(expected, CreateBook(catalog)(CREATE))
             assertEquals(TOKEN, auth.currentSession()?.accessToken)
             assertEquals(TOKEN, tokens.value?.accessToken)
         }
@@ -607,13 +619,13 @@ class DefaultBookRepositoryTest {
             val code = if (++requests == 1) "INVALID_CREDENTIALS" else "INVALID_SESSION"
             apiError(HttpStatusCode.Unauthorized, code)
         }) { catalog, auth, tokens ->
-            assertEquals(BookResult.Failure(BookError.Unknown), catalog.listBooks())
+            assertEquals(BookResult.Failure(BookError.Unknown), ListBooks(catalog)())
             assertEquals(TOKEN, auth.currentSession()?.accessToken)
             val expected = BookResult.Failure(BookError.InvalidSession)
-            assertEquals(expected, catalog.listBooks())
+            assertEquals(expected, ListBooks(catalog)())
             assertNull(auth.currentSession())
             assertNull(tokens.value)
-            assertEquals(expected, catalog.listBooks())
+            assertEquals(expected, ListBooks(catalog)())
             assertEquals(2, requests)
         }
     }
@@ -630,7 +642,7 @@ class DefaultBookRepositoryTest {
                 apiError(HttpStatusCode.Unauthorized, "INVALID_SESSION")
             }
         }) { catalog, auth, tokens ->
-            val result = this@runBlocking.async { catalog.getBook(BOOK_ID) }
+            val result = this@runBlocking.async { GetBook(catalog)(BOOK_ID) }
             requested.await()
             try {
                 assertTrue(auth.login(LoginParams("student", "password")) is AuthResult.Success)
@@ -654,7 +666,7 @@ class DefaultBookRepositoryTest {
                     apiError(HttpStatusCode.Forbidden, "ACCOUNT_NOT_APPROVED")
                 }
             }, user = STUDENT) { catalog, auth, tokens ->
-                assertEquals(BookResult.Failure(BookError.AccountNotApproved), catalog.listGenres())
+                assertEquals(BookResult.Failure(BookError.AccountNotApproved), ListGenres(catalog)())
                 assertEquals(1, refreshes)
                 assertEquals(status, auth.currentSession()?.user?.status)
                 assertEquals(TOKEN, tokens.value?.accessToken)
@@ -665,7 +677,7 @@ class DefaultBookRepositoryTest {
     private suspend fun withCatalog(
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
         user: String = LIBRARIAN,
-        test: suspend CatalogFixture.(CatalogDependencies, DefaultAuthRepository, MemoryTokenStore) -> Unit,
+        test: suspend CatalogFixture.(DefaultBookRepository, DefaultAuthRepository, MemoryTokenStore) -> Unit,
     ) {
         var restoring = true
         val engine = MockEngine { request ->
@@ -689,15 +701,15 @@ class DefaultBookRepositoryTest {
             val remote = BookRemoteDataSource(client, ORIGIN)
             val protectedRequests = ProtectedRequests(auth)
             val books = DefaultBookRepository(remote, protectedRequests)
-            val reviews = ReviewDependencies(DefaultReviewRepository(remote, protectedRequests))
-            CatalogFixture(remote, FavoritesDependencies(books), reviews).test(CatalogDependencies(books), auth, tokens)
+            val reviews = DefaultReviewRepository(remote, protectedRequests)
+            CatalogFixture(remote, books, reviews).test(books, auth, tokens)
         }
     }
 
     private class CatalogFixture(
         private val remote: BookRemoteDataSource,
-        val favorites: FavoritesDependencies,
-        val reviews: ReviewDependencies,
+        val favorites: FavoritesRepository,
+        val reviews: ReviewRepository,
     ) {
         fun coverUpload(auth: DefaultAuthRepository, prepare: suspend (SelectedBookCover) -> ByteArray?) =
             UploadBookCover(DefaultBookCoverRepository(remote, ProtectedRequests(auth), prepare))

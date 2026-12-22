@@ -8,33 +8,51 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import ru.bookio.bookio.di.*
 import ru.bookio.bookio.domain.model.LoanDuration
 import ru.bookio.bookio.domain.repository.*
+import ru.bookio.bookio.domain.usecase.ApproveReservation
+import ru.bookio.bookio.domain.usecase.ArchiveBook
+import ru.bookio.bookio.domain.usecase.CreateBook
+import ru.bookio.bookio.domain.usecase.CreateReservation
+import ru.bookio.bookio.domain.usecase.DeleteMyReview
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.IssueReservation
+import ru.bookio.bookio.domain.usecase.ListBookReviews
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.domain.usecase.ListGenres
+import ru.bookio.bookio.domain.usecase.RestoreBook
+import ru.bookio.bookio.domain.usecase.SaveMyReview
+import ru.bookio.bookio.domain.usecase.UpdateBook
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
+import ru.bookio.bookio.fixtures.defaultFakeBooks
 import ru.bookio.bookio.presentation.catalog.CatalogIntent
 import ru.bookio.bookio.presentation.catalog.CatalogViewModel
+import kotlin.time.Duration.Companion.milliseconds
 
 @RunWith(AndroidJUnit4::class)
 class ReviewsFlowTest {
     private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(10_000) { while (!condition()) delay(20) }
+    private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(10_000.milliseconds) { while (!condition()) delay(
+        20.milliseconds
+    ) }
     @Test fun studentCanWriteEditAndDeleteAfterIssue() = runBlocking {
         val auth = FakeAuthRepository()
-        val fake = FakeCatalogDependencies(auth)
+        val fake = FakeCatalogFixture(auth)
         suspend fun login(name: String) { assertTrue(auth.login(LoginParams(name, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success) }
         login("student")
         val book = defaultFakeBooks().first().summary
-        val reservation = (fake.reservations.createReservation(CreateReservationParams(book.id, LoanDuration.DAYS_14)) as ReservationResult.Success).value.reservation.id
+        val reservation = (CreateReservation(fake.reservationRepository)(CreateReservationParams(book.id, LoanDuration.DAYS_14)) as ReservationResult.Success).value.reservation.id
         login("librarian")
-        assertTrue(fake.reservationDecisions.approveReservation(ApproveReservationParams(reservation, LoanDuration.DAYS_14)) is ReservationResult.Success)
-        assertTrue(fake.reservationCirculation.issueReservation(reservation) is ReservationResult.Success)
+        assertTrue(ApproveReservation(fake.reservationRepository)(ApproveReservationParams(reservation, LoanDuration.DAYS_14)) is ReservationResult.Success)
+        assertTrue(IssueReservation(fake.reservationRepository)(reservation) is ReservationResult.Success)
         login("student")
         lateinit var vm: ReviewsViewModel
         lateinit var catalog: CatalogViewModel
         onMain {
-            val d = fake.catalog
-            catalog = CatalogViewModel(d.listBooks, d.getBook, d.listGenres, d.createBook, d.updateBook, d.archiveBook, d.restoreBook)
-            vm = ReviewsViewModel(fake.reviews.listBookReviews, fake.reviews.saveMyReview, fake.reviews.deleteMyReview)
+            val bookRepository = fake.bookRepository
+            catalog = CatalogViewModel(ListBooks(bookRepository), GetBook(bookRepository), ListGenres(bookRepository), CreateBook(bookRepository), UpdateBook(bookRepository), ArchiveBook(bookRepository), RestoreBook(bookRepository))
+            vm = ReviewsViewModel(ListBookReviews(fake.bookRepository), SaveMyReview(fake.bookRepository), DeleteMyReview(fake.bookRepository))
             vm.accept(ReviewsIntent.OpenBook(book.id))
             catalog.accept(CatalogIntent.OpenBook(book.id))
         }
@@ -49,7 +67,7 @@ class ReviewsFlowTest {
         waitUntil { !vm.state.value.busy && vm.state.value.reviews.any { it.id == review.id && it.rating == 4 } }
         onMain { vm.accept(ReviewsIntent.AskDelete); vm.accept(ReviewsIntent.Delete) }
         waitUntil { !vm.state.value.busy && !vm.state.value.confirmingDelete && vm.state.value.reviews.none { it.id == review.id } }
-        val detail = (fake.catalog.getBook(book.id) as BookResult.Success).value
+        val detail = (GetBook(fake.bookRepository)(book.id) as BookResult.Success).value
         assertNull(detail.myReview)
     }
 }

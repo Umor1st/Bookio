@@ -51,6 +51,7 @@ fun releaseSigningValue(environmentName: String, propertyName: String): String {
 
 android {
     namespace = "ru.bookio.bookio"
+    testFixtures.enable = true
     if (runStagingUiTests) testBuildType = "staging"
     compileSdk {
         version = release(37) {
@@ -139,6 +140,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
     testImplementation(libs.ktor.client.mock)
+    testFixturesApi(libs.kotlinx.coroutines.core.jvm)
+    testFixturesImplementation(platform(libs.androidx.compose.bom))
+    testFixturesImplementation(libs.androidx.compose.runtime)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

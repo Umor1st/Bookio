@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,7 +34,7 @@ internal fun RefreshableList(
         val start = requestedAt
         if (start != null && !refreshing) {
             val remaining = 600L - (SystemClock.elapsedRealtime() - start)
-            if (remaining > 0) delay(remaining)
+            if (remaining > 0) delay(remaining.milliseconds)
             requestedAt = null
         }
     }

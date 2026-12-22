@@ -1,4 +1,4 @@
-package ru.bookio.bookio.di
+package ru.bookio.bookio.fixtures
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

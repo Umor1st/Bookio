@@ -16,9 +16,12 @@ import ru.bookio.bookio.domain.repository.BookCoverUploadResult
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.SelectedBookCover
-import ru.bookio.bookio.di.AuthDependencies
-import ru.bookio.bookio.di.FakeAuthRepository
-import ru.bookio.bookio.di.FakeCatalogDependencies
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.domain.usecase.Login
+import ru.bookio.bookio.domain.usecase.UploadBookCover
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
 import ru.bookio.bookio.presentation.bookcovers.BookCoverIntent
 import ru.bookio.bookio.presentation.bookcovers.BookCoverRoute
 import ru.bookio.bookio.presentation.bookcovers.BookCoverViewModel
@@ -33,12 +36,12 @@ import ru.bookio.bookio.presentation.ui.theme.BookioTheme
 class CatalogAndReviewsUiTest : ScreenTestCase() {
     @Test fun standaloneCoverScreenRetriesFailedUpload() = run {
         val auth = FakeAuthRepository()
-        val fake = FakeCatalogDependencies(auth)
+        val fake = FakeCatalogFixture(auth)
         val book = runBlocking {
-            AuthDependencies(auth).login(LoginParams("librarian", FakeAuthRepository.FAKE_PASSWORD))
-            (fake.catalog.listBooks() as BookResult.Success).value.items.first()
+            Login(auth)(LoginParams("librarian", FakeAuthRepository.FAKE_PASSWORD))
+            (ListBooks(fake.bookRepository)() as BookResult.Success).value.items.first()
         }
-        val model = BookCoverViewModel(fake.uploadBookCover, fake.catalog.getBook)
+        val model = BookCoverViewModel(UploadBookCover(fake.bookRepository), GetBook(fake.bookRepository))
         val image = SelectedBookCover { error("Тестовый репозиторий не читает файл") }
         val actions = mutableStateListOf<String>()
         step("До выбора изображения доступно открытие системного выбора файла") {
@@ -52,7 +55,7 @@ class CatalogAndReviewsUiTest : ScreenTestCase() {
             text("Сохранить обложку").assertDoesNotExist()
         }
         step("После ошибки выбранная обложка сохраняется, а повтор завершает загрузку") {
-            runBlocking { fake.failNextCoverUpload(BookCoverUploadResult.NetworkFailure) }
+            runBlocking { fake.bookRepository.failNextCoverUpload(BookCoverUploadResult.NetworkFailure) }
             compose.runOnIdle { model.accept(BookCoverIntent.Select(image)) }
             button("Выбрать другую").assertIsEnabled()
             tap("Сохранить обложку")

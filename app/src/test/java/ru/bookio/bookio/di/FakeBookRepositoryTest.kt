@@ -17,15 +17,26 @@ import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.CreateBookParams
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.UpdateBookParams
+import ru.bookio.bookio.domain.usecase.ArchiveBook
+import ru.bookio.bookio.domain.usecase.CreateBook
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.domain.usecase.ListGenres
+import ru.bookio.bookio.domain.usecase.Login
+import ru.bookio.bookio.domain.usecase.Logout
+import ru.bookio.bookio.domain.usecase.RestoreBook
+import ru.bookio.bookio.domain.usecase.UpdateBook
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeBookRepository
+import ru.bookio.bookio.fixtures.defaultFakeBooks
 
 class FakeBookRepositoryTest {
     private val authRepository = FakeAuthRepository()
-    private val auth = AuthDependencies(authRepository)
-    private val catalog = CatalogDependencies.fake(authRepository)
+    private val bookRepository = FakeBookRepository(authRepository)
 
     @Test fun filtersByCoauthorAndAnySelectedGenreBeforePagination() = runBlocking {
         login("student")
-        val genres = success(catalog.listGenres())
+        val genres = success(ListGenres(bookRepository)())
         assertEquals(listOf("Классика", "Сатира"), genres.items.map { it.name })
         val query = BookListQuery(
             search = "  пЕТрОв ",
@@ -36,9 +47,9 @@ class FakeBookRepositoryTest {
             limit = 1,
         )
 
-        val first = success(catalog.listBooks(query))
-        val second = success(catalog.listBooks(query.copy(offset = 1)))
-        val beyond = success(catalog.listBooks(query.copy(offset = Int.MAX_VALUE)))
+        val first = success(ListBooks(bookRepository)(query))
+        val second = success(ListBooks(bookRepository)(query.copy(offset = 1)))
+        val beyond = success(ListBooks(bookRepository)(query.copy(offset = Int.MAX_VALUE)))
         assertEquals(listOf("Золотой телёнок", "Двенадцать стульев"), (first.items + second.items).map { it.title })
         assertEquals(listOf("Илья Ильф", "Евгений Петров"), second.items.single().authors)
         assertFalse(first.items.single().acceptingReservations)
@@ -47,17 +58,17 @@ class FakeBookRepositoryTest {
         assertEquals(Int.MAX_VALUE, beyond.offset)
         assertTrue(beyond.items.isEmpty())
 
-        assertEquals(0, success(catalog.listBooks(query.copy(author = "Петров"))).total)
-        assertEquals(0, success(catalog.listBooks(query.copy(year = 2021))).total)
-        assertEquals(0, success(catalog.listBooks(query.copy(publisher = "Библиотека"))).total)
-        assertEquals(0, success(catalog.listBooks(query.copy(search = "Петр%"))).total)
-        assertEquals(0, success(catalog.listBooks(query.copy(genreIds = setOf(UUID(0, 1))))).total)
-        assertEquals(3, success(catalog.listBooks(BookListQuery(search = "  "))).total)
-        assertEquals(failure(BookError.InvalidData), catalog.listBooks(query.copy(limit = 101)))
-        assertEquals(failure(BookError.InvalidData), catalog.listBooks(query.copy(offset = -1)))
-        assertEquals(failure(BookError.InvalidData), catalog.listBooks(query.copy(year = 0)))
-        assertEquals(failure(BookError.InvalidData), catalog.listGenres(0))
-        val genrePage = success(catalog.listGenres(limit = 1, offset = 1))
+        assertEquals(0, success(ListBooks(bookRepository)(query.copy(author = "Петров"))).total)
+        assertEquals(0, success(ListBooks(bookRepository)(query.copy(year = 2021))).total)
+        assertEquals(0, success(ListBooks(bookRepository)(query.copy(publisher = "Библиотека"))).total)
+        assertEquals(0, success(ListBooks(bookRepository)(query.copy(search = "Петр%"))).total)
+        assertEquals(0, success(ListBooks(bookRepository)(query.copy(genreIds = setOf(UUID(0, 1))))).total)
+        assertEquals(3, success(ListBooks(bookRepository)(BookListQuery(search = "  "))).total)
+        assertEquals(failure(BookError.InvalidData), ListBooks(bookRepository)(query.copy(limit = 101)))
+        assertEquals(failure(BookError.InvalidData), ListBooks(bookRepository)(query.copy(offset = -1)))
+        assertEquals(failure(BookError.InvalidData), ListBooks(bookRepository)(query.copy(year = 0)))
+        assertEquals(failure(BookError.InvalidData), ListGenres(bookRepository)(0))
+        val genrePage = success(ListGenres(bookRepository)(limit = 1, offset = 1))
         assertEquals(2, genrePage.total)
         assertEquals(genres.items.last(), genrePage.items.single())
     }
@@ -65,8 +76,8 @@ class FakeBookRepositoryTest {
     @Test fun librarianReadsArchivesAndRestoresWithoutReopeningReservations() = runBlocking {
         login("librarian")
         val archiveQuery = BookListQuery(archived = true)
-        val entry = success(catalog.listBooks(archiveQuery)).items.single()
-        val archived = success(catalog.getBook(entry.id))
+        val entry = success(ListBooks(bookRepository)(archiveQuery)).items.single()
+        val archived = success(GetBook(bookRepository)(entry.id))
         assertNotNull(archived.archivedAt)
         assertFalse(archived.summary.acceptingReservations)
         assertEquals(0, archived.summary.stock.reservedCopies)
@@ -77,48 +88,48 @@ class FakeBookRepositoryTest {
         assertFalse(archived.isFavorite)
         assertFalse(archived.canReview)
         assertNull(archived.myReview)
-        assertEquals(failure(BookError.BookNotFound), catalog.updateBook(entry.id, UpdateBookParams(title = Set("Новое название"))))
+        assertEquals(failure(BookError.BookNotFound), UpdateBook(bookRepository)(entry.id, UpdateBookParams(title = Set("Новое название"))))
 
         login("student")
-        assertEquals(failure(BookError.Forbidden), catalog.listBooks(archiveQuery))
-        assertEquals(failure(BookError.BookNotFound), catalog.getBook(entry.id))
-        assertEquals(failure(BookError.Forbidden), catalog.restoreBook(entry.id))
+        assertEquals(failure(BookError.Forbidden), ListBooks(bookRepository)(archiveQuery))
+        assertEquals(failure(BookError.BookNotFound), GetBook(bookRepository)(entry.id))
+        assertEquals(failure(BookError.Forbidden), RestoreBook(bookRepository)(entry.id))
 
         login("librarian")
-        val restored = success(catalog.restoreBook(entry.id))
+        val restored = success(RestoreBook(bookRepository)(entry.id))
         assertEquals(archived.copy(archivedAt = null, updatedAt = restored.updatedAt), restored)
         assertFalse(restored.summary.acceptingReservations)
-        assertTrue(success(catalog.listBooks()).items.contains(entry))
-        assertTrue(success(catalog.listBooks(archiveQuery)).items.isEmpty())
-        assertEquals("Детектив", success(catalog.listGenres()).items.first().name)
-        assertEquals(restored, success(catalog.restoreBook(entry.id)))
+        assertTrue(success(ListBooks(bookRepository)()).items.contains(entry))
+        assertTrue(success(ListBooks(bookRepository)(archiveQuery)).items.isEmpty())
+        assertEquals("Детектив", success(ListGenres(bookRepository)()).items.first().name)
+        assertEquals(restored, success(RestoreBook(bookRepository)(entry.id)))
 
-        val reopened = success(catalog.updateBook(entry.id, UpdateBookParams(acceptingReservations = Set(true))))
+        val reopened = success(UpdateBook(bookRepository)(entry.id, UpdateBookParams(acceptingReservations = Set(true))))
         assertTrue(reopened.summary.acceptingReservations)
-        assertEquals(reopened, success(catalog.restoreBook(entry.id)))
-        success(catalog.archiveBook(entry.id))
-        val archivedAgain = success(catalog.getBook(entry.id))
+        assertEquals(reopened, success(RestoreBook(bookRepository)(entry.id)))
+        success(ArchiveBook(bookRepository)(entry.id))
+        val archivedAgain = success(GetBook(bookRepository)(entry.id))
         assertNotNull(archivedAgain.archivedAt)
         assertFalse(archivedAgain.summary.acceptingReservations)
-        success(catalog.archiveBook(entry.id))
-        assertEquals(archivedAgain, success(catalog.getBook(entry.id)))
-        assertEquals(failure(BookError.BookNotFound), catalog.archiveBook(UUID(0, 0)))
+        success(ArchiveBook(bookRepository)(entry.id))
+        assertEquals(archivedAgain, success(GetBook(bookRepository)(entry.id)))
+        assertEquals(failure(BookError.BookNotFound), ArchiveBook(bookRepository)(UUID(0, 0)))
     }
 
     @Test fun patchDistinguishesOmissionFromClearingAndPreservesAtomicity() = runBlocking {
         login("librarian")
-        val entry = success(catalog.listBooks(BookListQuery(search = "Двенадцать"))).items.single()
-        val before = success(catalog.getBook(entry.id))
-        assertEquals(failure(BookError.InvalidData), catalog.updateBook(entry.id, UpdateBookParams()))
-        assertEquals(failure(BookError.InvalidData), catalog.updateBook(entry.id, UpdateBookParams(authors = Set(listOf(" ")))))
-        val archived = success(catalog.listBooks(BookListQuery(archived = true))).items.single()
+        val entry = success(ListBooks(bookRepository)(BookListQuery(search = "Двенадцать"))).items.single()
+        val before = success(GetBook(bookRepository)(entry.id))
+        assertEquals(failure(BookError.InvalidData), UpdateBook(bookRepository)(entry.id, UpdateBookParams()))
+        assertEquals(failure(BookError.InvalidData), UpdateBook(bookRepository)(entry.id, UpdateBookParams(authors = Set(listOf(" ")))))
+        val archived = success(ListBooks(bookRepository)(BookListQuery(archived = true))).items.single()
         assertEquals(
             failure(BookError.IsbnAlreadyExists(archived.id, archived = true)),
-            catalog.updateBook(entry.id, UpdateBookParams(title = Set("Изменено"), isbn = Set("0-14-043907-2"))),
+            UpdateBook(bookRepository)(entry.id, UpdateBookParams(title = Set("Изменено"), isbn = Set("0-14-043907-2"))),
         )
-        assertEquals(before, success(catalog.getBook(entry.id)))
+        assertEquals(before, success(GetBook(bookRepository)(entry.id)))
 
-        val updated = success(catalog.updateBook(entry.id, UpdateBookParams(
+        val updated = success(UpdateBook(bookRepository)(entry.id, UpdateBookParams(
             authors = Set(listOf(" Новый Автор ", "новый автор", "Соавтор")),
             genres = Set(listOf("сатира", "Приключения", " приключения ")),
             series = Set(null),
@@ -140,14 +151,14 @@ class FakeBookRepositoryTest {
             publisher = "Издательство", publicationYear = 2026, totalCopies = 1,
             acceptingReservations = true, isbn = "0-306-40615-2",
         )
-        assertEquals(failure(BookError.IsbnAlreadyExists(entry.id, archived = false)), catalog.createBook(params))
-        val cleared = success(catalog.updateBook(entry.id, UpdateBookParams(isbn = Set(null))))
+        assertEquals(failure(BookError.IsbnAlreadyExists(entry.id, archived = false)), CreateBook(bookRepository)(params))
+        val cleared = success(UpdateBook(bookRepository)(entry.id, UpdateBookParams(isbn = Set(null))))
         assertNull(cleared.isbn)
-        val created = success(catalog.createBook(params))
+        val created = success(CreateBook(bookRepository)(params))
         assertEquals("Будущая книга", created.summary.title)
         assertEquals(listOf("Сатира"), created.summary.genres)
         assertEquals("9780306406157", created.isbn)
-        assertEquals(created.summary, success(catalog.listBooks()).items.first())
+        assertEquals(created.summary, success(ListBooks(bookRepository)()).items.first())
     }
 
     @Test fun existingCommitmentsBlockArchiveAndStockReduction() = runBlocking {
@@ -159,32 +170,31 @@ class FakeBookRepositoryTest {
         val repository = FakeBookRepository(authRepository, listOf(committed)) {
             Instant.parse("2026-02-02T00:00:00Z")
         }
-        val catalog = CatalogDependencies(repository)
         val id = committed.summary.id
-        assertEquals(failure(BookError.BookHasActiveReservations), catalog.archiveBook(id))
-        assertEquals(failure(BookError.StockBelowCommitted), catalog.updateBook(id, UpdateBookParams(totalCopies = Set(1))))
-        assertEquals(committed, success(catalog.getBook(id)))
-        assertEquals(0, success(catalog.updateBook(id, UpdateBookParams(totalCopies = Set(2)))).summary.stock.availableCopies)
+        assertEquals(failure(BookError.BookHasActiveReservations), ArchiveBook(repository)(id))
+        assertEquals(failure(BookError.StockBelowCommitted), UpdateBook(repository)(id, UpdateBookParams(totalCopies = Set(1))))
+        assertEquals(committed, success(GetBook(repository)(id)))
+        assertEquals(0, success(UpdateBook(repository)(id, UpdateBookParams(totalCopies = Set(2)))).summary.stock.availableCopies)
         repository.failNext()
-        assertEquals(failure(BookError.TemporaryFailure), catalog.getBook(id))
-        assertEquals(id, success(catalog.getBook(id)).summary.id)
+        assertEquals(failure(BookError.TemporaryFailure), GetBook(repository)(id))
+        assertEquals(id, success(GetBook(repository)(id)).summary.id)
     }
 
     @Test fun catalogUsesCurrentAuthSessionAndRejectsBothInactiveStudentStatuses() = runBlocking {
-        assertEquals(failure(BookError.InvalidSession), catalog.listBooks())
+        assertEquals(failure(BookError.InvalidSession), ListBooks(bookRepository)())
         for (account in listOf("pending", "rejected")) {
             login(account)
-            assertEquals(failure(BookError.AccountNotApproved), catalog.listBooks())
-            assertEquals(failure(BookError.Forbidden), catalog.listBooks(BookListQuery(archived = true)))
+            assertEquals(failure(BookError.AccountNotApproved), ListBooks(bookRepository)())
+            assertEquals(failure(BookError.Forbidden), ListBooks(bookRepository)(BookListQuery(archived = true)))
         }
         login("student")
-        assertEquals(3, success(catalog.listBooks()).total)
-        auth.logout()
-        assertEquals(failure(BookError.InvalidSession), catalog.listGenres())
+        assertEquals(3, success(ListBooks(bookRepository)()).total)
+        Logout(authRepository)()
+        assertEquals(failure(BookError.InvalidSession), ListGenres(bookRepository)())
     }
 
     private suspend fun login(account: String) {
-        assertTrue(auth.login(LoginParams(account, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
+        assertTrue(Login(authRepository)(LoginParams(account, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
     }
 
     private fun failure(error: BookError) = BookResult.Failure(error)

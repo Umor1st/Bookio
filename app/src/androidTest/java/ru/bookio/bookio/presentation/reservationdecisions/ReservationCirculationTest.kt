@@ -10,29 +10,50 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import ru.bookio.bookio.di.AuthDependencies
-import ru.bookio.bookio.di.FakeAuthRepository
-import ru.bookio.bookio.di.FakeCatalogDependencies
 import ru.bookio.bookio.domain.model.*
 import ru.bookio.bookio.domain.repository.*
+import ru.bookio.bookio.domain.usecase.ApproveReservation
+import ru.bookio.bookio.domain.usecase.CancelReservation
+import ru.bookio.bookio.domain.usecase.CompleteReservation
+import ru.bookio.bookio.domain.usecase.CreateReservation
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.GetReservation
+import ru.bookio.bookio.domain.usecase.IssueReservation
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.domain.usecase.ListReservations
+import ru.bookio.bookio.domain.usecase.Login
+import ru.bookio.bookio.domain.usecase.RejectReservation
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
+import kotlin.time.Duration.Companion.milliseconds
 
 @RunWith(AndroidJUnit4::class)
 class ReservationCirculationTest {
     private var now = Instant.parse("2026-12-09T10:00:00Z")
     private val authRepository = FakeAuthRepository()
-    private val auth = AuthDependencies(authRepository)
-    private val fake = FakeCatalogDependencies(authRepository, now = { now })
+    private val fake = FakeCatalogFixture(authRepository, now = { now })
+    private val reservationRepository = fake.reservationRepository
 
     private suspend fun approved(): LibrarianReservation {
-        assertTrue(auth.login(LoginParams("student", FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
-        val book = (fake.catalog.listBooks() as BookResult.Success).value.items.first { it.stock.availableCopies > 0 && it.acceptingReservations }
-        val created = (fake.reservations.createReservation(CreateReservationParams(book.id, LoanDuration.DAYS_14)) as ReservationResult.Success).value
-        assertTrue(auth.login(LoginParams("librarian", FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
-        return (fake.reservationDecisions.approveReservation(ApproveReservationParams(created.reservation.id, LoanDuration.DAYS_14)) as ReservationResult.Success).value
+        assertTrue(Login(authRepository)(LoginParams("student", FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
+        val book = (ListBooks(fake.bookRepository)() as BookResult.Success).value.items.first { it.stock.availableCopies > 0 && it.acceptingReservations }
+        val created = (CreateReservation(reservationRepository)(CreateReservationParams(book.id, LoanDuration.DAYS_14)) as ReservationResult.Success).value
+        assertTrue(Login(authRepository)(LoginParams("librarian", FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
+        return (ApproveReservation(reservationRepository)(ApproveReservationParams(created.reservation.id, LoanDuration.DAYS_14)) as ReservationResult.Success).value
     }
-    private fun createVm() = LibrarianRequestsViewModel(fake.reservations.listReservations, fake.reservations.getReservation, fake.reservationDecisions.approveReservation, fake.reservationDecisions.rejectReservation, fake.reservationDecisions.cancelReservation, fake.reservationCirculation.issueReservation, fake.reservationCirculation.completeReservation)
+    private fun createVm() = LibrarianRequestsViewModel(
+        ListReservations(reservationRepository),
+        GetReservation(reservationRepository),
+        ApproveReservation(reservationRepository),
+        RejectReservation(reservationRepository),
+        CancelReservation(reservationRepository),
+        IssueReservation(reservationRepository),
+        CompleteReservation(reservationRepository),
+    )
     private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(8_000) { while (!condition()) delay(20) }
+    private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(8_000.milliseconds) { while (!condition()) delay(
+        20.milliseconds
+    ) }
     private suspend fun open(item: LibrarianReservation): LibrarianRequestsViewModel {
         lateinit var vm: LibrarianRequestsViewModel
         onMain { vm = createVm() }
@@ -52,7 +73,7 @@ class ReservationCirculationTest {
         onMain { vm.accept(LibrarianRequestsIntent.Return) }
         waitUntil { vm.state.value.selected?.reservation?.status == ReservationStatus.COMPLETED && !vm.state.value.busy }
         assertEquals(CloseReason.RETURNED, vm.state.value.selected?.reservation?.closeReason)
-        val book = (fake.catalog.getBook(item.reservation.bookId) as BookResult.Success).value
+        val book = (GetBook(fake.bookRepository)(item.reservation.bookId) as BookResult.Success).value
         assertEquals(0, book.summary.stock.borrowedCopies)
     }
 
@@ -72,7 +93,7 @@ class ReservationCirculationTest {
     @Test fun changedStatusRefreshesOnConflictWithoutReportingAnotherIssue() = runBlocking {
         val item = approved()
         val vm = open(item)
-        assertTrue(fake.reservationCirculation.issueReservation(item.reservation.id) is ReservationResult.Success)
+        assertTrue(IssueReservation(reservationRepository)(item.reservation.id) is ReservationResult.Success)
         onMain { vm.accept(LibrarianRequestsIntent.Issue) }
         waitUntil { vm.state.value.selected?.reservation?.status == ReservationStatus.ISSUED && !vm.state.value.busy }
         assertFalse(vm.state.value.refreshRequired)

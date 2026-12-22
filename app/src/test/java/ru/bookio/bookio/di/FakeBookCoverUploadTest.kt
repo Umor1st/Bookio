@@ -15,34 +15,39 @@ import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.SelectedBookCover
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.domain.usecase.Login
+import ru.bookio.bookio.domain.usecase.UploadBookCover
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
+import ru.bookio.bookio.fixtures.defaultFakeBooks
 
 class FakeBookCoverUploadTest {
     private val authRepository = FakeAuthRepository()
-    private val auth = AuthDependencies(authRepository)
-    private val dependencies = FakeCatalogDependencies(authRepository)
-    private val catalog = dependencies.catalog
+    private val bookRepository = FakeCatalogFixture(authRepository).bookRepository
     private val image = SelectedBookCover { error("Fake uploads do not read the selected image") }
 
     @Test fun successfulUploadAndReplacementAreVisibleThroughGetBook() = runBlocking {
         login("librarian")
-        val bookId = success(catalog.listBooks()).items.first().id
-        assertNull(success(catalog.getBook(bookId)).summary.coverUrl)
+        val bookId = success(ListBooks(bookRepository)()).items.first().id
+        assertNull(success(GetBook(bookRepository)(bookId)).summary.coverUrl)
 
-        assertEquals(BookCoverUploadResult.Success, dependencies.uploadBookCover(bookId, image))
-        val firstUrl = success(catalog.getBook(bookId)).summary.coverUrl
+        assertEquals(BookCoverUploadResult.Success, UploadBookCover(bookRepository)(bookId, image))
+        val firstUrl = success(GetBook(bookRepository)(bookId)).summary.coverUrl
         assertNotNull(firstUrl)
-        assertEquals(firstUrl, success(catalog.listBooks()).items.first().coverUrl)
+        assertEquals(firstUrl, success(ListBooks(bookRepository)()).items.first().coverUrl)
 
-        assertEquals(BookCoverUploadResult.Success, dependencies.uploadBookCover(bookId, image))
-        val secondUrl = success(catalog.getBook(bookId)).summary.coverUrl
+        assertEquals(BookCoverUploadResult.Success, UploadBookCover(bookRepository)(bookId, image))
+        val secondUrl = success(GetBook(bookRepository)(bookId)).summary.coverUrl
         assertNotNull(secondUrl)
         assertNotEquals(firstUrl, secondUrl)
     }
 
     @Test fun failedUploadPreservesThePreviousCoverAndCanBeRetried() = runBlocking {
         login("librarian")
-        val bookId = success(catalog.listBooks()).items.first().id
-        assertEquals(BookCoverUploadResult.Success, dependencies.uploadBookCover(bookId, image))
+        val bookId = success(ListBooks(bookRepository)()).items.first().id
+        assertEquals(BookCoverUploadResult.Success, UploadBookCover(bookRepository)(bookId, image))
 
         val failures = listOf(
             BookCoverUploadResult.PreparationFailed,
@@ -50,33 +55,33 @@ class FakeBookCoverUploadTest {
             BookCoverUploadResult.NetworkFailure,
         )
         for (failure in failures) {
-            val before = success(catalog.getBook(bookId))
-            dependencies.failNextCoverUpload(failure)
+            val before = success(GetBook(bookRepository)(bookId))
+            bookRepository.failNextCoverUpload(failure)
 
-            assertEquals(failure, dependencies.uploadBookCover(bookId, image))
-            assertEquals(before, success(catalog.getBook(bookId)))
+            assertEquals(failure, UploadBookCover(bookRepository)(bookId, image))
+            assertEquals(before, success(GetBook(bookRepository)(bookId)))
 
-            assertEquals(BookCoverUploadResult.Success, dependencies.uploadBookCover(bookId, image))
-            assertNotEquals(before.summary.coverUrl, success(catalog.getBook(bookId)).summary.coverUrl)
+            assertEquals(BookCoverUploadResult.Success, UploadBookCover(bookRepository)(bookId, image))
+            assertNotEquals(before.summary.coverUrl, success(GetBook(bookRepository)(bookId)).summary.coverUrl)
         }
     }
 
     @Test fun requiresLibrarianAndRejectsUnknownOrArchivedBooks() = runBlocking {
         val bookId = defaultFakeBooks().first().summary.id
-        assertEquals(rejection(BookCoverServerError.InvalidSession), dependencies.uploadBookCover(bookId, image))
+        assertEquals(rejection(BookCoverServerError.InvalidSession), UploadBookCover(bookRepository)(bookId, image))
 
         login("student")
-        assertEquals(rejection(BookCoverServerError.Forbidden), dependencies.uploadBookCover(bookId, image))
+        assertEquals(rejection(BookCoverServerError.Forbidden), UploadBookCover(bookRepository)(bookId, image))
 
         login("librarian")
-        val archived = success(catalog.listBooks(BookListQuery(archived = true))).items.single()
-        assertEquals(rejection(BookCoverServerError.BookNotFound), dependencies.uploadBookCover(archived.id, image))
-        assertEquals(rejection(BookCoverServerError.BookNotFound), dependencies.uploadBookCover(UUID(0, 0), image))
-        assertNull(success(catalog.getBook(bookId)).summary.coverUrl)
+        val archived = success(ListBooks(bookRepository)(BookListQuery(archived = true))).items.single()
+        assertEquals(rejection(BookCoverServerError.BookNotFound), UploadBookCover(bookRepository)(archived.id, image))
+        assertEquals(rejection(BookCoverServerError.BookNotFound), UploadBookCover(bookRepository)(UUID(0, 0), image))
+        assertNull(success(GetBook(bookRepository)(bookId)).summary.coverUrl)
     }
 
     private suspend fun login(account: String) {
-        assertTrue(auth.login(LoginParams(account, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
+        assertTrue(Login(authRepository)(LoginParams(account, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
     }
 
     private fun rejection(error: BookCoverServerError) = BookCoverUploadResult.ServerRejected(error)

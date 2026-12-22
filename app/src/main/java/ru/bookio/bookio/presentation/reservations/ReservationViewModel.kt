@@ -19,6 +19,7 @@ import ru.bookio.bookio.domain.usecase.CreateReservation
 import ru.bookio.bookio.domain.usecase.ListMyReservations
 import ru.bookio.bookio.domain.usecase.CancelReservation
 import ru.bookio.bookio.domain.usecase.GetReservation
+import kotlin.time.Duration.Companion.milliseconds
 
 data class ReservationState(
     val book: BookSummary? = null,
@@ -158,7 +159,7 @@ class ReservationViewModel @Inject constructor(private val create: CreateReserva
                     successMessageJob?.cancel()
                     mutableState.update { it.copy(submitting = false, created = result.value, book = null) }
                     successMessageJob = viewModelScope.launch {
-                        delay(30_000)
+                        delay(30_000.milliseconds)
                         mutableState.update { it.copy(created = null) }
                     }
                     effectChannel.send(ReservationEffect.Created)

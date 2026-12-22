@@ -34,9 +34,6 @@ import ru.bookio.bookio.data.remote.RemoteApiFailure
 import ru.bookio.bookio.data.remote.ReservationRemoteDataSource
 import ru.bookio.bookio.data.remote.configureBookioClient
 import ru.bookio.bookio.data.remote.createBookioHttpClient
-import ru.bookio.bookio.di.ReservationCirculationDependencies
-import ru.bookio.bookio.di.ReservationDecisionDependencies
-import ru.bookio.bookio.di.ReservationDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.BookForReservation
 import ru.bookio.bookio.domain.model.CloseReason
@@ -56,6 +53,15 @@ import ru.bookio.bookio.domain.repository.RejectReservationParams
 import ru.bookio.bookio.domain.repository.ReservationError
 import ru.bookio.bookio.domain.repository.ReservationResult
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
+import ru.bookio.bookio.domain.usecase.ApproveReservation
+import ru.bookio.bookio.domain.usecase.CancelReservation
+import ru.bookio.bookio.domain.usecase.CompleteReservation
+import ru.bookio.bookio.domain.usecase.CreateReservation
+import ru.bookio.bookio.domain.usecase.GetReservation
+import ru.bookio.bookio.domain.usecase.IssueReservation
+import ru.bookio.bookio.domain.usecase.ListMyReservations
+import ru.bookio.bookio.domain.usecase.ListReservations
+import ru.bookio.bookio.domain.usecase.RejectReservation
 
 class DefaultReservationRepositoryTest {
     @Test fun createSendsOnlyBookAndNumericDuration() = runBlocking {
@@ -69,8 +75,8 @@ class DefaultReservationRepositoryTest {
                 Json.parseToJsonElement(request.body.toByteArray().decodeToString()),
             )
             json(studentReservation(), HttpStatusCode.Created)
-        }) { reservations, _, _ ->
-            assertEquals(ReservationResult.Success(StudentReservation(PROCESSING)), reservations.createReservation(CREATE))
+        }) { repository, _ ->
+            assertEquals(ReservationResult.Success(StudentReservation(PROCESSING)), CreateReservation(repository)(CREATE))
         }
     }
 
@@ -91,17 +97,17 @@ class DefaultReservationRepositoryTest {
                 }
                 else -> json(studentReservation(history = true))
             }
-        }) { reservations, _, _ ->
-            assertTrue(reservations.listMyReservations() is ReservationResult.Success)
+        }) { repository, _ ->
+            assertTrue(ListMyReservations(repository)() is ReservationResult.Success)
             val history = StudentReservation(COMPLETED, isFavorite = true, hasMyReview = true)
-            val page = (reservations.listMyReservations(
+            val page = (ListMyReservations(repository)(
                 MyReservationsQuery(ReservationGroup.COMPLETED, limit = 7, offset = 3),
             ) as ReservationResult.Success).value
             assertEquals(listOf(history), page.items)
             assertEquals(41, page.total)
             assertEquals(9, page.limit)
             assertEquals(4, page.offset)
-            assertEquals(ReservationResult.Success(history), reservations.getReservation(ID))
+            assertEquals(ReservationResult.Success(history), GetReservation(repository)(ID))
             assertTrue(requests.isEmpty())
         }
     }
@@ -118,15 +124,15 @@ class DefaultReservationRepositoryTest {
                 assertEquals("$PATH/$ID", request.url.encodedPath)
                 json(librarianReservation())
             }
-        }, user = LIBRARIAN) { reservations, _, _ ->
+        }, user = LIBRARIAN) { repository, _ ->
             val expected = LibrarianReservation(COMPLETED, StudentBrief(STUDENT_ID, "Иванов", "Иван", null, 8, "Б"))
-            val page = (reservations.listReservations(
+            val page = (ListReservations(repository)(
                 LibrarianReservationsQuery(ReservationStatus.COMPLETED, limit = 12, offset = 5),
             ) as ReservationResult.Success).value
             assertEquals(listOf(expected), page.items)
             assertEquals(41, page.total)
-            assertTrue(reservations.listReservations() is ReservationResult.Success)
-            assertEquals(ReservationResult.Success(expected), reservations.getReservation(ID))
+            assertTrue(ListReservations(repository)() is ReservationResult.Success)
+            assertEquals(ReservationResult.Success(expected), GetReservation(repository)(ID))
         }
     }
 
@@ -141,11 +147,11 @@ class DefaultReservationRepositoryTest {
                 "$PATH/$ID" -> json(details)
                 else -> error("Unexpected request")
             }
-        }, user = LIBRARIAN) { reservations, _, _ ->
+        }, user = LIBRARIAN) { repository, _ ->
             val expected = LibrarianReservation(REJECTED.copy(rejectionReason = null), DeletedStudentBrief(STUDENT_ID))
-            val result = reservations.listReservations(LibrarianReservationsQuery(ReservationStatus.REJECTED))
+            val result = ListReservations(repository)(LibrarianReservationsQuery(ReservationStatus.REJECTED))
             assertEquals(listOf(expected), (result as ReservationResult.Success).value.items)
-            assertEquals(ReservationResult.Success(expected), reservations.getReservation(ID))
+            assertEquals(ReservationResult.Success(expected), GetReservation(repository)(ID))
         }
     }
 
@@ -157,8 +163,8 @@ class DefaultReservationRepositoryTest {
             ReservationError.BOOK_NOT_ACCEPTING_RESERVATIONS,
         )
         for (error in conflicts) {
-            withReservations({ apiError(HttpStatusCode.Conflict, error.name) }) { reservations, _, _ ->
-                assertEquals(ReservationResult.Failure(error), reservations.createReservation(CREATE))
+            withReservations({ apiError(HttpStatusCode.Conflict, error.name) }) { repository, _ ->
+                assertEquals(ReservationResult.Failure(error), CreateReservation(repository)(CREATE))
             }
         }
     }
@@ -175,10 +181,10 @@ class DefaultReservationRepositoryTest {
                 }
                 else -> error("Unexpected request")
             }
-        }) { reservations, _, _ ->
-            assertEquals(ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE), reservations.createReservation(CREATE))
+        }) { repository, _ ->
+            assertEquals(ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE), CreateReservation(repository)(CREATE))
             assertEquals(listOf(HttpMethod.Post), requests)
-            val page = (reservations.listMyReservations() as ReservationResult.Success).value
+            val page = (ListMyReservations(repository)() as ReservationResult.Success).value
             assertEquals(PROCESSING, page.items.single().reservation)
             assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
         }
@@ -189,8 +195,8 @@ class DefaultReservationRepositoryTest {
         withReservations({
             requests++
             json("{}", HttpStatusCode.Created)
-        }) { reservations, _, _ ->
-            assertEquals(ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE), reservations.createReservation(CREATE))
+        }) { repository, _ ->
+            assertEquals(ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE), CreateReservation(repository)(CREATE))
             assertEquals(1, requests)
         }
     }
@@ -212,14 +218,14 @@ class DefaultReservationRepositoryTest {
                 }
                 apiError(status, code)
             }
-        }) { reservations, _, auth ->
-            assertEquals(ReservationResult.Failure(ReservationError.RESERVATION_NOT_FOUND), reservations.getReservation(ID))
-            assertEquals(ReservationResult.Failure(ReservationError.ACCOUNT_NOT_APPROVED), reservations.getReservation(ID))
+        }) { repository, auth ->
+            assertEquals(ReservationResult.Failure(ReservationError.RESERVATION_NOT_FOUND), GetReservation(repository)(ID))
+            assertEquals(ReservationResult.Failure(ReservationError.ACCOUNT_NOT_APPROVED), GetReservation(repository)(ID))
             assertEquals(1, profileReads)
             assertEquals(AccountStatus.PENDING, auth.currentSession()?.user?.status)
-            assertEquals(ReservationResult.Failure(ReservationError.INVALID_SESSION), reservations.getReservation(ID))
+            assertEquals(ReservationResult.Failure(ReservationError.INVALID_SESSION), GetReservation(repository)(ID))
             assertNull(auth.currentSession())
-            assertEquals(ReservationResult.Failure(ReservationError.INVALID_SESSION), reservations.getReservation(ID))
+            assertEquals(ReservationResult.Failure(ReservationError.INVALID_SESSION), GetReservation(repository)(ID))
         }
     }
 
@@ -227,10 +233,10 @@ class DefaultReservationRepositoryTest {
         withReservations({ request ->
             assertDecisionRequest(request, "approve", """{"approvedDurationDays":14}""")
             json(librarianReservation(APPROVED))
-        }, user = LIBRARIAN) { _, decisions, _ ->
+        }, user = LIBRARIAN) { repository, _ ->
             assertEquals(
                 ReservationResult.Success(LibrarianReservation(APPROVED, STUDENT_BRIEF)),
-                decisions.approveReservation(ApproveReservationParams(ID, LoanDuration.DAYS_14)),
+                ApproveReservation(repository)(ApproveReservationParams(ID, LoanDuration.DAYS_14)),
             )
         }
     }
@@ -241,16 +247,16 @@ class DefaultReservationRepositoryTest {
             val reason = requests.removeFirst()
             assertDecisionRequest(request, "reject", reason?.let { """{"reason":"$it"}""" })
             json(librarianReservation(REJECTED.copy(rejectionReason = reason?.trim())))
-        }, user = LIBRARIAN) { _, decisions, _ ->
+        }, user = LIBRARIAN) { repository, _ ->
             assertEquals(
                 ReservationResult.Success(LibrarianReservation(REJECTED, STUDENT_BRIEF)),
-                decisions.rejectReservation(RejectReservationParams(ID)),
+                RejectReservation(repository)(RejectReservationParams(ID)),
             )
             assertEquals(
                 ReservationResult.Success(LibrarianReservation(
                     REJECTED.copy(rejectionReason = "Нет свободного экземпляра"), STUDENT_BRIEF,
                 )),
-                decisions.rejectReservation(RejectReservationParams(ID, "  Нет свободного экземпляра  ")),
+                RejectReservation(repository)(RejectReservationParams(ID, "  Нет свободного экземпляра  ")),
             )
             assertTrue(requests.isEmpty())
         }
@@ -262,20 +268,20 @@ class DefaultReservationRepositoryTest {
         withReservations({ request ->
             assertDecisionRequest(request, "cancel")
             json(studentReservation(studentCancellation, isFavorite = true, hasMyReview = false))
-        }) { _, decisions, _ ->
+        }) { repository, _ ->
             assertEquals(
                 ReservationResult.Success(StudentReservation(studentCancellation, isFavorite = true, hasMyReview = false)),
-                decisions.cancelReservation(ID),
+                CancelReservation(repository)(ID),
             )
         }
         val librarianCancellation = cancelled.copy(closeReason = CloseReason.CANCELLED_BY_LIBRARIAN)
         withReservations({ request ->
             assertDecisionRequest(request, "cancel")
             json(librarianReservation(librarianCancellation))
-        }, user = LIBRARIAN) { _, decisions, _ ->
+        }, user = LIBRARIAN) { repository, _ ->
             assertEquals(
                 ReservationResult.Success(LibrarianReservation(librarianCancellation, STUDENT_BRIEF)),
-                decisions.cancelReservation(ID),
+                CancelReservation(repository)(ID),
             )
         }
     }
@@ -307,8 +313,8 @@ class DefaultReservationRepositoryTest {
                         else -> json(studentReservation(history = true))
                     }
                 }
-            }) { reservations, decisions, _ ->
-                assertEquals(ReservationResult.Failure(error), decisions.cancelReservation(ID))
+            }) { repository, _ ->
+                assertEquals(ReservationResult.Failure(error), CancelReservation(repository)(ID))
                 assertEquals(listOf(HttpMethod.Post), requests)
                 val expected = when (error) {
                     ReservationError.PICKUP_EXPIRED -> ReservationResult.Success(StudentReservation(expired))
@@ -317,7 +323,7 @@ class DefaultReservationRepositoryTest {
                         StudentReservation(COMPLETED, isFavorite = true, hasMyReview = true),
                     )
                 }
-                assertEquals(expected, reservations.getReservation(ID))
+                assertEquals(expected, GetReservation(repository)(ID))
                 assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
             }
         }
@@ -333,15 +339,15 @@ class DefaultReservationRepositoryTest {
             }
             assertEquals("$PATH/$ID", request.url.encodedPath)
             json(librarianReservation(APPROVED))
-        }, user = LIBRARIAN) { reservations, decisions, _ ->
+        }, user = LIBRARIAN) { repository, _ ->
             assertEquals(
                 ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE),
-                decisions.approveReservation(ApproveReservationParams(ID, LoanDuration.DAYS_14)),
+                ApproveReservation(repository)(ApproveReservationParams(ID, LoanDuration.DAYS_14)),
             )
             assertEquals(listOf(HttpMethod.Post), requests)
             assertEquals(
                 ReservationResult.Success(LibrarianReservation(APPROVED, STUDENT_BRIEF)),
-                reservations.getReservation(ID),
+                GetReservation(repository)(ID),
             )
             assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
         }
@@ -351,8 +357,8 @@ class DefaultReservationRepositoryTest {
         withReservations({ request ->
             assertDecisionRequest(request, "cancel")
             json(librarianReservation())
-        }) { _, decisions, _ ->
-            assertEquals(ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE), decisions.cancelReservation(ID))
+        }) { repository, _ ->
+            assertEquals(ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE), CancelReservation(repository)(ID))
         }
     }
 
@@ -360,10 +366,10 @@ class DefaultReservationRepositoryTest {
         withReservations({ request ->
             assertDecisionRequest(request, "issue")
             json(librarianReservation(ISSUED))
-        }, user = LIBRARIAN) { _, _, _ ->
+        }, user = LIBRARIAN) { repository, _ ->
             assertEquals(
                 ReservationResult.Success(LibrarianReservation(ISSUED, STUDENT_BRIEF)),
-                issueReservation(ID),
+                IssueReservation(repository)(ID),
             )
         }
     }
@@ -372,10 +378,10 @@ class DefaultReservationRepositoryTest {
         withReservations({ request ->
             assertDecisionRequest(request, "complete")
             json(librarianReservation(RETURNED))
-        }, user = LIBRARIAN) { _, _, _ ->
+        }, user = LIBRARIAN) { repository, _ ->
             assertEquals(
                 ReservationResult.Success(LibrarianReservation(RETURNED, STUDENT_BRIEF)),
-                completeReservation(ID),
+                CompleteReservation(repository)(ID),
             )
         }
     }
@@ -400,13 +406,13 @@ class DefaultReservationRepositoryTest {
                     assertEquals("$PATH/$ID", request.url.encodedPath)
                     json(librarianReservation(updated))
                 }
-            }, user = LIBRARIAN) { reservations, _, _ ->
-                val result = if (isExpired) issueReservation(ID) else completeReservation(ID)
+            }, user = LIBRARIAN) { repository, _ ->
+                val result = if (isExpired) IssueReservation(repository)(ID) else CompleteReservation(repository)(ID)
                 assertEquals(ReservationResult.Failure(error), result)
                 assertEquals(listOf(HttpMethod.Post), requests)
                 assertEquals(
                     ReservationResult.Success(LibrarianReservation(updated, STUDENT_BRIEF)),
-                    reservations.getReservation(ID),
+                    GetReservation(repository)(ID),
                 )
                 assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
             }
@@ -424,13 +430,13 @@ class DefaultReservationRepositoryTest {
                 }
                 assertEquals("$PATH/$ID", request.url.encodedPath)
                 json(librarianReservation(updated))
-            }, user = LIBRARIAN) { reservations, _, _ ->
-                val result = if (action == "issue") issueReservation(ID) else completeReservation(ID)
+            }, user = LIBRARIAN) { repository, _ ->
+                val result = if (action == "issue") IssueReservation(repository)(ID) else CompleteReservation(repository)(ID)
                 assertEquals(ReservationResult.Failure(ReservationError.TEMPORARY_FAILURE), result)
                 assertEquals(listOf(HttpMethod.Post), requests)
                 assertEquals(
                     ReservationResult.Success(LibrarianReservation(updated, STUDENT_BRIEF)),
-                    reservations.getReservation(ID),
+                    GetReservation(repository)(ID),
                 )
                 assertEquals(listOf(HttpMethod.Post, HttpMethod.Get), requests)
             }
@@ -495,9 +501,7 @@ class DefaultReservationRepositoryTest {
     private suspend fun withReservations(
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
         user: String = STUDENT,
-        test: suspend ReservationCirculationDependencies.(
-            ReservationDependencies, ReservationDecisionDependencies, DefaultAuthRepository,
-        ) -> Unit,
+        test: suspend (DefaultReservationRepository, DefaultAuthRepository) -> Unit,
     ) {
         val tokens = object : TokenStore {
             var value: StoredToken? = StoredToken(TOKEN, Instant.parse("2026-12-29T12:00:00Z"))
@@ -520,9 +524,7 @@ class DefaultReservationRepositoryTest {
             })
             assertTrue(auth.restoreSession() is RestoreSessionResult.Restored)
             val repository = DefaultReservationRepository(ReservationRemoteDataSource(client, ORIGIN), ProtectedRequests(auth))
-            ReservationCirculationDependencies(repository).test(
-                ReservationDependencies(repository, repository), ReservationDecisionDependencies(repository), auth,
-            )
+            test(repository, auth)
         }
     }
 
