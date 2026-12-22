@@ -159,7 +159,7 @@ class ReservationViewModel @Inject constructor(private val create: CreateReserva
                     successMessageJob?.cancel()
                     mutableState.update { it.copy(submitting = false, created = result.value, book = null) }
                     successMessageJob = viewModelScope.launch {
-                        delay(30_000.milliseconds)
+                        delay(10_000.milliseconds)
                         mutableState.update { it.copy(created = null) }
                     }
                     effectChannel.send(ReservationEffect.Created)

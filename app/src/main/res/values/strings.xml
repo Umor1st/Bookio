@@ -1,4 +1,10 @@
 <resources>
+    <string name="catalog_offline_status">Без сети</string>
+    <string name="catalog_offline_updated">Обновлено: %1$s</string>
+    <string name="catalog_offline_values">Остатки и рейтинг указаны на момент загрузки.</string>
+    <string name="catalog_offline_rating">Рейтинг: %1$s</string>
+    <string name="catalog_offline_no_snapshot">Для загрузки нужно подключение к интернету.</string>
+    <string name="catalog_offline_logout">Выйти из аккаунта</string>
     <string name="reservation_close_returned">Книга возвращена</string>
     <string name="reservation_close_by_student">Отменено учеником</string>
     <string name="reservation_close_by_librarian">Отменено библиотекарем</string>

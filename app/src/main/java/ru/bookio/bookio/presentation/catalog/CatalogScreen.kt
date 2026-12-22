@@ -22,10 +22,10 @@ import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.presentation.reviews.*
 import ru.bookio.bookio.presentation.reservations.IssuedBooksStatus
 
-@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null, onCloseBook: (() -> Unit)? = null, issuedBookIds: Set<UUID> = emptySet(), requestedBookIds: Set<UUID> = emptySet(), onCatalogTab: (() -> Unit)? = null, issuedBooksStatus: IssuedBooksStatus = IssuedBooksStatus.Ready, onRetryIssuedBooks: () -> Unit = {}, onOpenBook: ((UUID) -> Unit)? = null) {
+@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null, onCloseBook: (() -> Unit)? = null, issuedBookIds: Set<UUID> = emptySet(), requestedBookIds: Set<UUID> = emptySet(), onCatalogTab: (() -> Unit)? = null, issuedBooksStatus: IssuedBooksStatus = IssuedBooksStatus.Ready, onRetryIssuedBooks: () -> Unit = {}, onOpenBook: ((UUID) -> Unit)? = null, onLocalRead: (OfflineCatalogSeed) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.accept(CatalogIntent.Retry) }
-    LaunchedEffect(viewModel) { viewModel.effects.collect { if (it is CatalogEffect.SignInRequired) onSignInRequired() } }
+    LaunchedEffect(viewModel) { viewModel.effects.collect { effect -> when (effect) { CatalogEffect.SignInRequired -> onSignInRequired(); is CatalogEffect.LocalRead -> onLocalRead(effect.seed) } } }
     LaunchedEffect(reviewsViewModel) { reviewsViewModel?.effects?.collect { effect -> when (effect) {
         ReviewsEffect.SignInRequired -> onSignInRequired()
         is ReviewsEffect.Updated -> viewModel.accept(CatalogIntent.ReviewUpdated(effect.bookId, effect.result))

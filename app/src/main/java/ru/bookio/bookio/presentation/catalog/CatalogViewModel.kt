@@ -36,6 +36,11 @@ import ru.bookio.bookio.domain.usecase.UploadBookCover
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.BookCoverUploadResult
 import ru.bookio.bookio.domain.repository.BookCoverServerError
+import ru.bookio.bookio.domain.repository.CatalogReadResult
+import ru.bookio.bookio.domain.repository.CatalogSource
+import ru.bookio.bookio.domain.usecase.ReadCatalogBooks
+import ru.bookio.bookio.domain.usecase.ReadCatalogBook
+import ru.bookio.bookio.domain.usecase.ReadCatalogGenres
 import kotlin.time.Duration.Companion.milliseconds
 
 data class BookForm(val title: String = "", val authors: String = "", val genres: String = "", val publisher: String = "", val year: String = "", val copies: String = "1", val isbn: String = "", val series: String = "", val description: String = "", val accepting: Boolean = true)
@@ -87,6 +92,7 @@ sealed interface CatalogIntent {
     data object CycleSort : CatalogIntent
     data object Reset : CatalogIntent
     data object Retry : CatalogIntent
+    data class RestoreOfflineQuery(val seed: OfflineCatalogSeed) : CatalogIntent
     data object LoadMore : CatalogIntent
     data class OpenBook(val id: UUID) : CatalogIntent
     data object CloseBook : CatalogIntent
@@ -110,12 +116,14 @@ sealed interface CatalogIntent {
     data object RestoreBook : CatalogIntent
     data object DismissActionError : CatalogIntent
 }
-sealed interface CatalogEffect { data object SignInRequired : CatalogEffect }
+data class OfflineCatalogSeed(val state: CatalogState, val bookId: UUID?)
+sealed interface CatalogEffect { data object SignInRequired : CatalogEffect; data class LocalRead(val seed: OfflineCatalogSeed) : CatalogEffect }
 
 @HiltViewModel
 class CatalogViewModel @Inject constructor(private val listBooks: ListBooks, private val getBook: GetBook, private val listGenres: ListGenres,
     private val createBook: CreateBook, private val updateBook: UpdateBook, private val archiveBook: ArchiveBook, private val restoreBook: RestoreBook,
-    private val uploadBookCover: UploadBookCover? = null, private val addFavorite: AddFavorite? = null, private val removeFavorite: RemoveFavorite? = null) : ViewModel() {
+    private val uploadBookCover: UploadBookCover? = null, private val addFavorite: AddFavorite? = null, private val removeFavorite: RemoveFavorite? = null,
+    private val readCatalogBooks: ReadCatalogBooks? = null, private val readCatalogBook: ReadCatalogBook? = null, private val readCatalogGenres: ReadCatalogGenres? = null) : ViewModel() {
     private val mutableState = MutableStateFlow(CatalogState())
     val state = mutableState.asStateFlow()
     private val effectChannel = kotlinx.coroutines.channels.Channel<CatalogEffect>(kotlinx.coroutines.channels.Channel.BUFFERED)
@@ -123,11 +131,25 @@ class CatalogViewModel @Inject constructor(private val listBooks: ListBooks, pri
     private var searchJob: Job? = null
     private var loadJob: Job? = null
     private var detailJob: Job? = null
+    private var loadedQuery: BookListQuery? = null
+    private var loadGeneration = 0
+    private var detailGeneration = 0
+    private var genresGeneration = 0
     private var selectedBook: UUID? = null
     private var selectedCover: SelectedBookCover? = null
+    private var localTransition = false
+    private suspend fun enterLocal() {
+        if (localTransition) return
+        localTransition = true
+        loadGeneration++
+        detailGeneration++
+        genresGeneration++
+        mutableState.update { it.copy(loading = false, loadingMore = false, detailLoading = false, genresLoading = false) }
+        effectChannel.send(CatalogEffect.LocalRead(OfflineCatalogSeed(state.value, selectedBook)))
+    }
     init { load(); loadGenres() }
     fun accept(intent: CatalogIntent) { when (intent) {
-        is CatalogIntent.Search -> { mutableState.update { it.copy(search = intent.value) }; searchJob?.cancel(); searchJob = viewModelScope.launch { delay(
+        is CatalogIntent.Search -> { loadGeneration++; loadJob?.cancel(); mutableState.update { it.copy(search = intent.value) }; searchJob?.cancel(); searchJob = viewModelScope.launch { delay(
             350.milliseconds
         ); load() } }
         is CatalogIntent.Author -> mutableState.update { it.copy(author = intent.value) }
@@ -140,10 +162,23 @@ class CatalogViewModel @Inject constructor(private val listBooks: ListBooks, pri
         CatalogIntent.ApplyFilters -> { mutableState.update { it.copy(filtersOpen = false) }; load() }
         CatalogIntent.CycleSort -> { mutableState.update { it.copy(sort = when (it.sort) { BookSort.DEFAULT -> BookSort.RATING_DESC; BookSort.RATING_DESC -> BookSort.RATING_ASC; BookSort.RATING_ASC -> BookSort.DEFAULT }) }; load() }
         CatalogIntent.Reset -> { mutableState.update { it.copy(search = "", author = "", publisher = "", year = "", selectedGenres = emptySet(), filtersOpen = false) }; load() }
-        CatalogIntent.Retry -> load()
+        CatalogIntent.Retry -> { localTransition = false; load(); if (state.value.genres.isEmpty()) loadGenres() }
+        is CatalogIntent.RestoreOfflineQuery -> {
+            searchJob?.cancel()
+            detailGeneration++
+            detailJob?.cancel()
+            selectedBook = null
+            localTransition = false
+            val previous = intent.seed.state
+            mutableState.update { it.copy(search = previous.search, author = previous.author, publisher = previous.publisher,
+                year = previous.year, selectedGenres = previous.selectedGenres, sort = previous.sort, archived = previous.archived,
+                detailOpen = false, detail = null, detailError = null, filtersOpen = false) }
+            load()
+            if (state.value.genres.isEmpty()) loadGenres()
+        }
         CatalogIntent.LoadMore -> if (!state.value.loading && !state.value.loadingMore && state.value.hasMore) load(true)
         is CatalogIntent.OpenBook -> { selectedBook = intent.id; loadDetail(intent.id) }
-        CatalogIntent.CloseBook -> { val wasOpen = state.value.detailOpen; detailJob?.cancel(); selectedBook = null; mutableState.update { it.copy(detailOpen = false, detail = null, detailError = null) }; if (wasOpen) load() }
+        CatalogIntent.CloseBook -> { val wasOpen = state.value.detailOpen; detailGeneration++; detailJob?.cancel(); selectedBook = null; mutableState.update { it.copy(detailOpen = false, detail = null, detailError = null) }; if (wasOpen) load() }
         CatalogIntent.RetryBook -> selectedBook?.let(::loadDetail)
         CatalogIntent.ToggleFavorite -> toggleFavorite()
         is CatalogIntent.ReviewUpdated -> mutableState.update { s ->
@@ -182,13 +217,17 @@ class CatalogViewModel @Inject constructor(private val listBooks: ListBooks, pri
     }
     private fun loadGenres() {
         if (state.value.genresLoading) return
+        val generation = ++genresGeneration
         mutableState.update { it.copy(genresLoading = true, genresError = false) }
         viewModelScope.launch {
             val genres = mutableListOf<Genre>()
             var offset = 0
             while (true) {
-                when (val result = listGenres(limit = 100, offset = offset)) {
-                    is BookResult.Success -> {
+                val result = readCatalogGenres?.invoke(100, offset, CatalogSource.SERVER_WITH_FALLBACK)
+                    ?: when (val old = listGenres(limit = 100, offset = offset)) { is BookResult.Success -> CatalogReadResult.Server(old.value); is BookResult.Failure -> CatalogReadResult.Failure(old.error) }
+                if (generation != genresGeneration || localTransition) return@launch
+                when (result) {
+                    is CatalogReadResult.Server -> {
                         val page = result.value
                         genres.addAll(page.items)
                         offset += page.items.size
@@ -197,7 +236,8 @@ class CatalogViewModel @Inject constructor(private val listBooks: ListBooks, pri
                             return@launch
                         }
                     }
-                    is BookResult.Failure -> {
+                    is CatalogReadResult.Snapshot, CatalogReadResult.NoSnapshot -> { mutableState.update { it.copy(genresLoading = false) }; enterLocal(); return@launch }
+                    is CatalogReadResult.Failure -> {
                         mutableState.update { it.copy(genres = genres.distinctBy(Genre::id), genresLoading = false, genresError = true) }
                         if (result.error == BookError.InvalidSession) effectChannel.send(CatalogEffect.SignInRequired)
                         return@launch
@@ -208,21 +248,34 @@ class CatalogViewModel @Inject constructor(private val listBooks: ListBooks, pri
     }
     private fun load(more: Boolean = false) {
         loadJob?.cancel()
+        val generation = ++loadGeneration
         val s = state.value
         val offset = if (more) s.books.size else 0
         val query = BookListQuery(search = s.search.trim().ifEmpty { null }, author = s.author.trim().ifEmpty { null },
             publisher = s.publisher.trim().ifEmpty { null }, year = s.year.toIntOrNull(), genreIds = s.selectedGenres, archived = s.archived, offset = offset, sort = s.sort)
-        mutableState.update { it.copy(loading = !more, loadingMore = more, error = null, books = if (more) it.books else emptyList()) }
-        loadJob = viewModelScope.launch { when (val result = listBooks(query)) {
-            is BookResult.Success -> mutableState.update { val books = if (more) it.books + result.value.items else result.value.items; it.copy(books = books, loading = false, loadingMore = false, hasMore = books.size < result.value.total && result.value.items.isNotEmpty()) }
-            is BookResult.Failure -> { mutableState.update { it.copy(loading = false, loadingMore = false, error = message(result.error)) }; if (result.error == BookError.InvalidSession) effectChannel.send(CatalogEffect.SignInRequired) }
+        // Keep only results for the same query; a different filter must never show stale matches.
+        val sameQuery = loadedQuery == query.copy(offset = 0)
+        mutableState.update { it.copy(loading = !more, loadingMore = more, error = null, books = if (more || sameQuery) it.books else emptyList(), hasMore = if (more || sameQuery) it.hasMore else false) }
+        loadJob = viewModelScope.launch {
+            val result = readCatalogBooks?.invoke(query, CatalogSource.SERVER_WITH_FALLBACK)
+                ?: when (val old = listBooks(query)) { is BookResult.Success -> CatalogReadResult.Server(old.value); is BookResult.Failure -> CatalogReadResult.Failure(old.error) }
+            if (generation != loadGeneration || localTransition) return@launch
+            when (result) {
+            is CatalogReadResult.Server -> { loadedQuery = query.copy(offset = 0); mutableState.update { val books = if (more) it.books + result.value.items else result.value.items; it.copy(books = books, loading = false, loadingMore = false, hasMore = books.size < result.value.total && result.value.items.isNotEmpty()) } }
+            is CatalogReadResult.Snapshot, CatalogReadResult.NoSnapshot -> { mutableState.update { it.copy(loading = false, loadingMore = false) }; enterLocal() }
+            is CatalogReadResult.Failure -> { mutableState.update { it.copy(loading = false, loadingMore = false, error = message(result.error), hasMore = if (result.error == BookError.TemporaryFailure) false else it.hasMore) }; if (result.error == BookError.InvalidSession) effectChannel.send(CatalogEffect.SignInRequired) }
         } }
     }
     private fun loadDetail(id: UUID) {
-        detailJob?.cancel(); mutableState.update { it.copy(detailOpen = true, detail = null, detailLoading = true, detailError = null) }
-        detailJob = viewModelScope.launch { when (val result = getBook(id)) {
-            is BookResult.Success -> mutableState.update { it.copy(detail = result.value, detailLoading = false) }
-            is BookResult.Failure -> { mutableState.update { it.copy(detailLoading = false, detailError = message(result.error)) }; if (result.error == BookError.InvalidSession) effectChannel.send(CatalogEffect.SignInRequired) }
+        detailJob?.cancel(); val generation = ++detailGeneration; mutableState.update { it.copy(detailOpen = true, detail = null, detailLoading = true, detailError = null) }
+        detailJob = viewModelScope.launch {
+            val result = readCatalogBook?.invoke(id, CatalogSource.SERVER_WITH_FALLBACK)
+                ?: when (val old = getBook(id)) { is BookResult.Success -> CatalogReadResult.Server(old.value); is BookResult.Failure -> CatalogReadResult.Failure(old.error) }
+            if (generation != detailGeneration || localTransition) return@launch
+            when (result) {
+            is CatalogReadResult.Server -> mutableState.update { it.copy(detail = result.value, detailLoading = false) }
+            is CatalogReadResult.Snapshot, CatalogReadResult.NoSnapshot -> { mutableState.update { it.copy(detailLoading = false) }; enterLocal() }
+            is CatalogReadResult.Failure -> { mutableState.update { it.copy(detailLoading = false, detailError = message(result.error)) }; if (result.error == BookError.InvalidSession) effectChannel.send(CatalogEffect.SignInRequired) }
         } }
     }
     private fun message(error: BookError) = when (error) {
