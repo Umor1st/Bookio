@@ -12,19 +12,19 @@ class FakeCatalogDependencies(
     overdueStudentIds: Set<UUID> = emptySet(),
     now: () -> Instant = { Clock.System.now() },
 ) {
-    private val repository = FakeBookRepository(
+    internal val bookRepository = FakeBookRepository(
         authRepository,
         books = defaultFakeBooks() + ratingSortFakeBooks(),
         now = now,
         refreshReservations = ::refreshReservations,
         initialReviews = ratingSortFakeReviews(),
     )
-    private val reservationRepository = FakeReservationRepository(authRepository, repository, overdueStudentIds, now)
+    internal val reservationRepository = FakeReservationRepository(authRepository, bookRepository, overdueStudentIds, now)
 
-    val catalog = CatalogDependencies(repository)
-    val favorites = FavoritesDependencies(repository)
-    val reviews = ReviewDependencies(repository)
-    val uploadBookCover = UploadBookCover(repository)
+    val catalog = CatalogDependencies(bookRepository)
+    val favorites = FavoritesDependencies(bookRepository)
+    val reviews = ReviewDependencies(bookRepository)
+    val uploadBookCover = UploadBookCover(bookRepository)
     val reservations = ReservationDependencies(reservationRepository, reservationRepository)
     val reservationDecisions = ReservationDecisionDependencies(reservationRepository)
     val reservationCirculation = ReservationCirculationDependencies(reservationRepository)
@@ -34,6 +34,6 @@ class FakeCatalogDependencies(
     }
 
     suspend fun failNextCoverUpload(failure: BookCoverUploadResult.Failure) {
-        repository.failNextCoverUpload(failure)
+        bookRepository.failNextCoverUpload(failure)
     }
 }

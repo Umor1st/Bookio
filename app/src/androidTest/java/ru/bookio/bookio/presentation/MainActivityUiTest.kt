@@ -3,8 +3,6 @@ package ru.bookio.bookio.presentation
 import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -15,6 +13,10 @@ import androidx.test.uiautomator.Until
 import com.kaspersky.components.composesupport.config.withComposeSupport
 import com.kaspersky.kaspresso.kaspresso.Kaspresso
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.UninstallModules
 import java.util.regex.Pattern
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -26,27 +28,48 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.bookio.bookio.BuildConfig
 import ru.bookio.bookio.MainActivity
-import ru.bookio.bookio.di.AuthDependencies
 import ru.bookio.bookio.di.FakeAuthRepository
 import ru.bookio.bookio.di.FakeCatalogDependencies
 import ru.bookio.bookio.di.FakeStudentRepository
-import ru.bookio.bookio.di.StudentDirectoryDependencies
+import ru.bookio.bookio.di.RepositoryBindings
 import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.repository.AuthResult
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.LoginParams
-import ru.bookio.bookio.presentation.auth.AuthViewModel
-import ru.bookio.bookio.presentation.catalog.CatalogViewModel
-import ru.bookio.bookio.presentation.favorites.FavoritesViewModel
-import ru.bookio.bookio.presentation.reservationdecisions.LibrarianRequestsViewModel
-import ru.bookio.bookio.presentation.reservations.ReservationViewModel
-import ru.bookio.bookio.presentation.reviews.ReviewsViewModel
-import ru.bookio.bookio.presentation.studentapproval.StudentApprovalViewModel
-import ru.bookio.bookio.presentation.studentdirectory.StudentDirectoryViewModel
+import ru.bookio.bookio.domain.repository.AuthRepository
+import ru.bookio.bookio.domain.repository.BookCoverRepository
+import ru.bookio.bookio.domain.repository.BookRepository
+import ru.bookio.bookio.domain.repository.FavoritesRepository
+import ru.bookio.bookio.domain.repository.ReservationCirculation
+import ru.bookio.bookio.domain.repository.ReservationCreator
+import ru.bookio.bookio.domain.repository.ReservationDecisions
+import ru.bookio.bookio.domain.repository.ReservationReader
+import ru.bookio.bookio.domain.repository.ReviewRepository
+import ru.bookio.bookio.domain.repository.StudentDirectoryRepository
+import ru.bookio.bookio.domain.repository.StudentRepository
 
+@HiltAndroidTest
+@UninstallModules(RepositoryBindings::class)
 @RunWith(AndroidJUnit4::class)
 class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withComposeSupport()) {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
+    @get:Rule(order = 1) val compose = createEmptyComposeRule()
+    private val authRepository = FakeAuthRepository()
+    private val studentRepository = FakeStudentRepository()
+    private val books = FakeCatalogDependencies(authRepository)
+
+    @BindValue @JvmField val authRepositoryBinding: AuthRepository = authRepository
+    @BindValue @JvmField val studentRepositoryBinding: StudentRepository = studentRepository
+    @BindValue @JvmField val studentDirectoryRepositoryBinding: StudentDirectoryRepository = studentRepository
+    @BindValue @JvmField val bookRepositoryBinding: BookRepository = books.bookRepository
+    @BindValue @JvmField val bookCoverRepositoryBinding: BookCoverRepository = books.bookRepository
+    @BindValue @JvmField val favoritesRepositoryBinding: FavoritesRepository = books.bookRepository
+    @BindValue @JvmField val reviewRepositoryBinding: ReviewRepository = books.bookRepository
+    @BindValue @JvmField val reservationCreatorBinding: ReservationCreator = books.reservationRepository
+    @BindValue @JvmField val reservationReaderBinding: ReservationReader = books.reservationRepository
+    @BindValue @JvmField val reservationDecisionsBinding: ReservationDecisions = books.reservationRepository
+    @BindValue @JvmField val reservationCirculationBinding: ReservationCirculation = books.reservationRepository
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val uiDevice = UiDevice.getInstance(instrumentation)
     private var scenario: ActivityScenario<MainActivity>? = null
@@ -56,11 +79,7 @@ class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withCom
     }
 
     @After fun closeActivity() {
-        try {
-            scenario?.close()
-        } finally {
-            instrumentation.runOnMainSync { MainActivity.stagingTestModelFactory = null }
-        }
+        scenario?.close()
     }
 
     @Test fun studentNavigationPreservesTheOriginOfBookDetails() = run {
@@ -239,51 +258,13 @@ class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withCom
     }
 
     private fun launch(login: String, favorite: Boolean = false): BookSummary {
-        val repository = FakeAuthRepository()
-        val studentRepository = FakeStudentRepository()
-        val auth = AuthDependencies(repository, studentRepository)
-        val books = FakeCatalogDependencies(repository)
-        val students = StudentDirectoryDependencies(studentRepository)
-        val catalog = books.catalog
-        val reservations = books.reservations
-        val decisions = books.reservationDecisions
-        val circulation = books.reservationCirculation
-        val reviews = books.reviews
         val firstBook = runBlocking {
-            assertTrue(auth.login(LoginParams(login, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
-            (catalog.listBooks() as BookResult.Success).value.items.first {
+            assertTrue(authRepository.login(LoginParams(login, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
+            (books.catalog.listBooks() as BookResult.Success).value.items.first {
                 it.acceptingReservations && it.stock.availableCopies > 0
-            }
-                .also { if (favorite) assertTrue(books.favorites.addFavorite(it.id) is BookResult.Success) }
+            }.also { if (favorite) assertTrue(books.favorites.addFavorite(it.id) is BookResult.Success) }
         }
-        instrumentation.runOnMainSync {
-            MainActivity.stagingTestModelFactory = object : ViewModelProvider.Factory {
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val model = when (modelClass) {
-                        AuthViewModel::class.java -> AuthViewModel(auth.login, auth.registerStudent,
-                            auth.restoreSession, auth.logout, auth.observeAuthSession, auth.deleteOwnAccount)
-                        CatalogViewModel::class.java -> CatalogViewModel(catalog.listBooks, catalog.getBook,
-                            catalog.listGenres, catalog.createBook, catalog.updateBook, catalog.archiveBook,
-                            catalog.restoreBook, books.uploadBookCover, books.favorites.addFavorite, books.favorites.removeFavorite)
-                        ReservationViewModel::class.java -> ReservationViewModel(reservations.createReservation,
-                            reservations.listMyReservations, decisions.cancelReservation, reservations.getReservation)
-                        FavoritesViewModel::class.java -> FavoritesViewModel(books.favorites.listFavorites)
-                        ReviewsViewModel::class.java -> ReviewsViewModel(reviews.listBookReviews,
-                            reviews.saveMyReview, reviews.deleteMyReview)
-                        LibrarianRequestsViewModel::class.java -> LibrarianRequestsViewModel(
-                            reservations.listReservations, reservations.getReservation, decisions.approveReservation,
-                            decisions.rejectReservation, decisions.cancelReservation, circulation.issueReservation,
-                            circulation.completeReservation)
-                        StudentDirectoryViewModel::class.java -> StudentDirectoryViewModel(
-                            students.listStudents, students.getStudent, students.updateStudent)
-                        StudentApprovalViewModel::class.java -> StudentApprovalViewModel(
-                            auth.loadPendingStudents, auth.decideStudentRegistration)
-                        else -> error("Unexpected ViewModel: ${modelClass.name}")
-                    }
-                    return requireNotNull(modelClass.cast(model))
-                }
-            }
-        }
+        hilt.inject()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         return firstBook
     }

@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.catalog
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import ru.bookio.bookio.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,6 +36,7 @@ import ru.bookio.bookio.domain.usecase.UploadBookCover
 import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.domain.repository.BookCoverUploadResult
 import ru.bookio.bookio.domain.repository.BookCoverServerError
+import kotlin.time.Duration.Companion.milliseconds
 
 data class BookForm(val title: String = "", val authors: String = "", val genres: String = "", val publisher: String = "", val year: String = "", val copies: String = "1", val isbn: String = "", val series: String = "", val description: String = "", val accepting: Boolean = true)
 enum class BookFormField { TITLE, AUTHORS, GENRES, PUBLISHER, YEAR, COPIES, ISBN, SERIES, DESCRIPTION }
@@ -109,7 +112,8 @@ sealed interface CatalogIntent {
 }
 sealed interface CatalogEffect { data object SignInRequired : CatalogEffect }
 
-class CatalogViewModel(private val listBooks: ListBooks, private val getBook: GetBook, private val listGenres: ListGenres,
+@HiltViewModel
+class CatalogViewModel @Inject constructor(private val listBooks: ListBooks, private val getBook: GetBook, private val listGenres: ListGenres,
     private val createBook: CreateBook, private val updateBook: UpdateBook, private val archiveBook: ArchiveBook, private val restoreBook: RestoreBook,
     private val uploadBookCover: UploadBookCover? = null, private val addFavorite: AddFavorite? = null, private val removeFavorite: RemoveFavorite? = null) : ViewModel() {
     private val mutableState = MutableStateFlow(CatalogState())
@@ -123,7 +127,9 @@ class CatalogViewModel(private val listBooks: ListBooks, private val getBook: Ge
     private var selectedCover: SelectedBookCover? = null
     init { load(); loadGenres() }
     fun accept(intent: CatalogIntent) { when (intent) {
-        is CatalogIntent.Search -> { mutableState.update { it.copy(search = intent.value) }; searchJob?.cancel(); searchJob = viewModelScope.launch { delay(350); load() } }
+        is CatalogIntent.Search -> { mutableState.update { it.copy(search = intent.value) }; searchJob?.cancel(); searchJob = viewModelScope.launch { delay(
+            350.milliseconds
+        ); load() } }
         is CatalogIntent.Author -> mutableState.update { it.copy(author = intent.value) }
         is CatalogIntent.Publisher -> mutableState.update { it.copy(publisher = intent.value) }
         is CatalogIntent.Year -> mutableState.update { it.copy(year = intent.value.filter(Char::isDigit).take(4)) }

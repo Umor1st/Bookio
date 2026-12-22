@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.auth
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import ru.bookio.bookio.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -78,7 +80,8 @@ sealed interface AuthIntent {
 }
 sealed interface AuthEffect { data class Authenticated(val session: AuthSession) : AuthEffect }
 
-class AuthViewModel(
+@HiltViewModel
+class AuthViewModel @Inject constructor(
     private val login: Login,
     private val register: RegisterStudent,
     private val restore: RestoreSession,

@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.reservationdecisions
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import ru.bookio.bookio.R
 
 import androidx.lifecycle.ViewModel
@@ -42,7 +44,8 @@ sealed interface LibrarianRequestsIntent {
 }
 sealed interface LibrarianRequestsEffect { data object SignInRequired : LibrarianRequestsEffect }
 
-class LibrarianRequestsViewModel(private val list: ListReservations, private val get: GetReservation,
+@HiltViewModel
+class LibrarianRequestsViewModel @Inject constructor(private val list: ListReservations, private val get: GetReservation,
     private val approve: ApproveReservation, private val reject: RejectReservation, private val cancel: CancelReservation,
     private val issue: IssueReservation, private val complete: CompleteReservation) : ViewModel() {
     private val mutableState = MutableStateFlow(LibrarianRequestsState())
