@@ -17,6 +17,20 @@ import ru.bookio.bookio.domain.repository.CreateReservationParams
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.MyReservationsQuery
 import ru.bookio.bookio.domain.repository.ReservationResult
+import ru.bookio.bookio.domain.usecase.AddFavorite
+import ru.bookio.bookio.domain.usecase.ArchiveBook
+import ru.bookio.bookio.domain.usecase.CancelReservation
+import ru.bookio.bookio.domain.usecase.CreateReservation
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.GetReservation
+import ru.bookio.bookio.domain.usecase.ListFavorites
+import ru.bookio.bookio.domain.usecase.ListMyReservations
+import ru.bookio.bookio.domain.usecase.RemoveFavorite
+import ru.bookio.bookio.domain.usecase.RestoreBook
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
+import ru.bookio.bookio.fixtures.defaultFakeBooks
+import ru.bookio.bookio.fixtures.defaultFakeUsers
 
 class FakeFavoritesTest {
     private val anotherStudent = defaultFakeUsers().first { it.login == "student" }.copy(
@@ -24,10 +38,9 @@ class FakeFavoritesTest {
         login = "another",
     )
     private val auth = FakeAuthRepository(defaultFakeUsers() + anotherStudent)
-    private val dependencies = FakeCatalogDependencies(auth)
-    private val favorites = dependencies.favorites
-    private val catalog = dependencies.catalog
-    private val reservations = dependencies.reservations
+    private val fixture = FakeCatalogFixture(auth)
+    private val bookRepository = fixture.bookRepository
+    private val reservations = fixture.reservationRepository
     private val history = MyReservationsQuery(ReservationGroup.COMPLETED)
     private val books = defaultFakeBooks()
     private val bookId = books[0].summary.id
@@ -36,67 +49,67 @@ class FakeFavoritesTest {
 
     @Test fun listsCurrentCatalogBooksWithPaginationAndIdempotentChanges() = runBlocking {
         login("student")
-        assertEquals(CatalogPage<Nothing>(emptyList(), 0, 20, 0), success(favorites.listFavorites()))
-        success(favorites.addFavorite(paused.id))
-        success(favorites.addFavorite(bookId))
-        success(favorites.addFavorite(paused.id))
+        assertEquals(CatalogPage<Nothing>(emptyList(), 0, 20, 0), success(ListFavorites(bookRepository)()))
+        success(AddFavorite(bookRepository)(paused.id))
+        success(AddFavorite(bookRepository)(bookId))
+        success(AddFavorite(bookRepository)(paused.id))
 
-        val firstPage = success(favorites.listFavorites(limit = 1))
+        val firstPage = success(ListFavorites(bookRepository)(limit = 1))
         assertEquals(CatalogPage(listOf(paused), 2, 1, 0), firstPage)
         assertFalse(firstPage.items.single().acceptingReservations)
-        assertEquals(CatalogPage(listOf(books[0].summary), 2, 1, 1), success(favorites.listFavorites(1, 1)))
-        assertTrue(success(catalog.getBook(bookId)).isFavorite)
+        assertEquals(CatalogPage(listOf(books[0].summary), 2, 1, 1), success(ListFavorites(bookRepository)(1, 1)))
+        assertTrue(success(GetBook(bookRepository)(bookId)).isFavorite)
 
-        success(favorites.removeFavorite(bookId))
-        success(favorites.removeFavorite(bookId))
-        assertFalse(success(catalog.getBook(bookId)).isFavorite)
-        assertEquals(listOf(paused), success(favorites.listFavorites()).items)
+        success(RemoveFavorite(bookRepository)(bookId))
+        success(RemoveFavorite(bookRepository)(bookId))
+        assertFalse(success(GetBook(bookRepository)(bookId)).isFavorite)
+        assertEquals(listOf(paused), success(ListFavorites(bookRepository)()).items)
     }
 
     @Test fun isolatesFavoritesAndChecksAccessAndInput() = runBlocking {
-        assertEquals(BookResult.Failure(BookError.InvalidSession), favorites.listFavorites())
+        assertEquals(BookResult.Failure(BookError.InvalidSession), ListFavorites(bookRepository)())
         login("pending")
-        assertEquals(BookResult.Failure(BookError.AccountNotApproved), favorites.addFavorite(bookId))
+        assertEquals(BookResult.Failure(BookError.AccountNotApproved), AddFavorite(bookRepository)(bookId))
         login("student")
-        assertEquals(BookResult.Failure(BookError.InvalidData), favorites.listFavorites(limit = 101))
-        assertEquals(BookResult.Failure(BookError.InvalidData), favorites.listFavorites(offset = -1))
+        assertEquals(BookResult.Failure(BookError.InvalidData), ListFavorites(bookRepository)(limit = 101))
+        assertEquals(BookResult.Failure(BookError.InvalidData), ListFavorites(bookRepository)(offset = -1))
         val missing = BookResult.Failure(BookError.BookNotFound)
-        assertEquals(missing, favorites.addFavorite(UUID(0, 1)))
-        assertEquals(missing, favorites.removeFavorite(UUID(0, 1)))
-        assertEquals(missing, favorites.addFavorite(archivedId))
-        success(favorites.removeFavorite(archivedId))
-        success(favorites.addFavorite(bookId))
+        assertEquals(missing, AddFavorite(bookRepository)(UUID(0, 1)))
+        assertEquals(missing, RemoveFavorite(bookRepository)(UUID(0, 1)))
+        assertEquals(missing, AddFavorite(bookRepository)(archivedId))
+        success(RemoveFavorite(bookRepository)(archivedId))
+        success(AddFavorite(bookRepository)(bookId))
 
         login("another")
-        assertTrue(success(favorites.listFavorites()).items.isEmpty())
-        success(favorites.removeFavorite(bookId))
-        assertFalse(success(catalog.getBook(bookId)).isFavorite)
+        assertTrue(success(ListFavorites(bookRepository)()).items.isEmpty())
+        success(RemoveFavorite(bookRepository)(bookId))
+        assertFalse(success(GetBook(bookRepository)(bookId)).isFavorite)
 
         login("librarian")
-        assertEquals(BookResult.Failure(BookError.Forbidden), favorites.listFavorites())
-        assertFalse(success(catalog.getBook(bookId)).isFavorite)
+        assertEquals(BookResult.Failure(BookError.Forbidden), ListFavorites(bookRepository)())
+        assertFalse(success(GetBook(bookRepository)(bookId)).isFavorite)
 
         login("student")
-        assertTrue(success(catalog.getBook(bookId)).isFavorite)
+        assertTrue(success(GetBook(bookRepository)(bookId)).isFavorite)
     }
 
     @Test fun retainsArchivedFavoriteInHistoryAndRestoresItInList() = runBlocking {
         val reservationId = archiveFavoriteWithHistory()
-        assertEquals(BookResult.Failure(BookError.BookNotFound), catalog.getBook(bookId))
-        assertEquals(BookResult.Failure(BookError.BookNotFound), favorites.addFavorite(bookId))
-        assertEquals(0, success(favorites.listFavorites()).total)
+        assertEquals(BookResult.Failure(BookError.BookNotFound), GetBook(bookRepository)(bookId))
+        assertEquals(BookResult.Failure(BookError.BookNotFound), AddFavorite(bookRepository)(bookId))
+        assertEquals(0, success(ListFavorites(bookRepository)()).total)
         val archived = historyItem(reservationId)
         assertTrue(archived.reservation.book.archived)
         assertTrue(archived.isFavorite)
         assertFalse(archived.hasMyReview)
 
         login("librarian")
-        success(catalog.restoreBook(bookId))
+        success(RestoreBook(bookRepository)(bookId))
         login("student")
-        val card = success(catalog.getBook(bookId))
+        val card = success(GetBook(bookRepository)(bookId))
         assertFalse(card.summary.acceptingReservations)
         assertTrue(card.isFavorite)
-        assertEquals(listOf(card.summary), success(favorites.listFavorites()).items)
+        assertEquals(listOf(card.summary), success(ListFavorites(bookRepository)()).items)
         val restored = historyItem(reservationId)
         assertFalse(restored.reservation.book.archived)
         assertTrue(restored.isFavorite)
@@ -104,16 +117,16 @@ class FakeFavoritesTest {
 
     @Test fun removingArchivedFavoriteUpdatesHistoryAndSurvivesRestore() = runBlocking {
         val reservationId = archiveFavoriteWithHistory()
-        repeat(2) { success(favorites.removeFavorite(bookId)) }
+        repeat(2) { success(RemoveFavorite(bookRepository)(bookId)) }
         val archived = historyItem(reservationId)
         assertTrue(archived.reservation.book.archived)
         assertFalse(archived.isFavorite)
 
         login("librarian")
-        success(catalog.restoreBook(bookId))
+        success(RestoreBook(bookRepository)(bookId))
         login("student")
-        assertFalse(success(catalog.getBook(bookId)).isFavorite)
-        assertTrue(success(favorites.listFavorites()).items.isEmpty())
+        assertFalse(success(GetBook(bookRepository)(bookId)).isFavorite)
+        assertTrue(success(ListFavorites(bookRepository)()).items.isEmpty())
         val restored = historyItem(reservationId)
         assertFalse(restored.reservation.book.archived)
         assertFalse(restored.isFavorite)
@@ -121,23 +134,23 @@ class FakeFavoritesTest {
 
     private suspend fun archiveFavoriteWithHistory(): UUID {
         login("student")
-        success(favorites.addFavorite(bookId))
-        val created = (reservations.createReservation(CreateReservationParams(bookId, LoanDuration.DAYS_14))
+        success(AddFavorite(bookRepository)(bookId))
+        val created = (CreateReservation(reservations)(CreateReservationParams(bookId, LoanDuration.DAYS_14))
             as ReservationResult.Success).value
         assertTrue(created.isFavorite)
         val reservationId = created.reservation.id
-        val cancelled = (dependencies.reservationDecisions.cancelReservation(reservationId)
+        val cancelled = (CancelReservation(fixture.reservationRepository)(reservationId)
             as ReservationResult.Success).value as StudentReservation
         assertTrue(cancelled.isFavorite)
         login("librarian")
-        success(catalog.archiveBook(bookId))
+        success(ArchiveBook(bookRepository)(bookId))
         login("student")
         return reservationId
     }
 
     private suspend fun historyItem(reservationId: UUID): StudentReservation {
-        val fromList = (reservations.listMyReservations(history) as ReservationResult.Success).value.items.single()
-        val fromDetail = (reservations.getReservation(reservationId) as ReservationResult.Success).value
+        val fromList = (ListMyReservations(reservations)(history) as ReservationResult.Success).value.items.single()
+        val fromDetail = (GetReservation(reservations)(reservationId) as ReservationResult.Success).value
         assertEquals(fromDetail, fromList)
         assertEquals(bookId, fromList.reservation.bookId)
         return fromList

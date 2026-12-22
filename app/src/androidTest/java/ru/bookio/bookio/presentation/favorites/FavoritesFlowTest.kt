@@ -8,31 +8,45 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import ru.bookio.bookio.di.AuthDependencies
-import ru.bookio.bookio.di.FakeAuthRepository
-import ru.bookio.bookio.di.FakeCatalogDependencies
 import ru.bookio.bookio.domain.repository.AuthResult
 import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.LoginParams
+import ru.bookio.bookio.domain.usecase.AddFavorite
+import ru.bookio.bookio.domain.usecase.ArchiveBook
+import ru.bookio.bookio.domain.usecase.CreateBook
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.domain.usecase.ListFavorites
+import ru.bookio.bookio.domain.usecase.ListGenres
+import ru.bookio.bookio.domain.usecase.Login
+import ru.bookio.bookio.domain.usecase.RemoveFavorite
+import ru.bookio.bookio.domain.usecase.RestoreBook
+import ru.bookio.bookio.domain.usecase.UpdateBook
+import ru.bookio.bookio.domain.usecase.UploadBookCover
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
 import ru.bookio.bookio.presentation.catalog.CatalogIntent
 import ru.bookio.bookio.presentation.catalog.CatalogViewModel
+import kotlin.time.Duration.Companion.milliseconds
 
 @RunWith(AndroidJUnit4::class)
 class FavoritesFlowTest {
     private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    private suspend fun waitUntil(predicate: () -> Boolean) = withTimeout(10_000) { while (!predicate()) delay(20) }
+    private suspend fun waitUntil(predicate: () -> Boolean) = withTimeout(10_000.milliseconds) { while (!predicate()) delay(
+        20.milliseconds
+    ) }
 
     @Test fun changingFavoriteFromBookUpdatesServerList() = runBlocking {
         val auth = FakeAuthRepository()
-        assertTrue(AuthDependencies(auth).login(LoginParams("student", FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
-        val fake = FakeCatalogDependencies(auth)
-        val d = fake.catalog
-        val book = (d.listBooks() as BookResult.Success).value.items.first()
+        assertTrue(Login(auth)(LoginParams("student", FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
+        val fake = FakeCatalogFixture(auth)
+        val bookRepository = fake.bookRepository
+        val book = (ListBooks(bookRepository)() as BookResult.Success).value.items.first()
         lateinit var catalog: CatalogViewModel
         lateinit var favorites: FavoritesViewModel
         onMain {
-            catalog = CatalogViewModel(d.listBooks, d.getBook, d.listGenres, d.createBook, d.updateBook, d.archiveBook, d.restoreBook, fake.uploadBookCover, fake.favorites.addFavorite, fake.favorites.removeFavorite)
-            favorites = FavoritesViewModel(fake.favorites.listFavorites)
+            catalog = CatalogViewModel(ListBooks(bookRepository), GetBook(bookRepository), ListGenres(bookRepository), CreateBook(bookRepository), UpdateBook(bookRepository), ArchiveBook(bookRepository), RestoreBook(bookRepository), UploadBookCover(fake.bookRepository), AddFavorite(fake.bookRepository), RemoveFavorite(fake.bookRepository))
+            favorites = FavoritesViewModel(ListFavorites(fake.bookRepository))
             catalog.accept(CatalogIntent.OpenBook(book.id))
         }
         waitUntil { catalog.state.value.detail != null }

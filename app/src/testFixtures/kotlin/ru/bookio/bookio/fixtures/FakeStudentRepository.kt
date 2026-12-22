@@ -1,4 +1,4 @@
-package ru.bookio.bookio.di
+package ru.bookio.bookio.fixtures
 
 import java.util.UUID
 import kotlinx.coroutines.sync.Mutex

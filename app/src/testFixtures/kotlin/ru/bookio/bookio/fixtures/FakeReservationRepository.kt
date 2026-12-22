@@ -1,4 +1,4 @@
-package ru.bookio.bookio.di
+package ru.bookio.bookio.fixtures
 
 import java.util.UUID
 import kotlin.time.Clock
@@ -34,7 +34,7 @@ import ru.bookio.bookio.domain.repository.ReservationError
 import ru.bookio.bookio.domain.repository.ReservationReader
 import ru.bookio.bookio.domain.repository.ReservationResult
 
-internal class FakeReservationRepository(
+class FakeReservationRepository internal constructor(
     private val authRepository: AuthRepository,
     private val books: FakeBookRepository,
     overdueStudentIds: Set<UUID>,

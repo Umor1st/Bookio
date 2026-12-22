@@ -35,17 +35,31 @@ import ru.bookio.bookio.domain.repository.RejectReservationParams
 import ru.bookio.bookio.domain.repository.ReservationError
 import ru.bookio.bookio.domain.repository.ReservationResult
 import ru.bookio.bookio.domain.repository.UpdateBookParams
+import ru.bookio.bookio.domain.usecase.ApproveReservation
+import ru.bookio.bookio.domain.usecase.ArchiveBook
+import ru.bookio.bookio.domain.usecase.CancelReservation
+import ru.bookio.bookio.domain.usecase.CompleteReservation
+import ru.bookio.bookio.domain.usecase.CreateReservation
+import ru.bookio.bookio.domain.usecase.GetBook
+import ru.bookio.bookio.domain.usecase.GetReservation
+import ru.bookio.bookio.domain.usecase.IssueReservation
+import ru.bookio.bookio.domain.usecase.ListMyReservations
+import ru.bookio.bookio.domain.usecase.ListReservations
+import ru.bookio.bookio.domain.usecase.RejectReservation
+import ru.bookio.bookio.domain.usecase.UpdateBook
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
+import ru.bookio.bookio.fixtures.defaultFakeBooks
+import ru.bookio.bookio.fixtures.defaultFakeUsers
 
 class FakeReservationRepositoryTest {
     private val firstStudent = defaultFakeUsers().first { it.login == "student" }
     private val secondStudent = firstStudent.copy(id = "10000000-0000-4000-8000-000000000005", login = "another")
     private val auth = FakeAuthRepository(defaultFakeUsers() + secondStudent)
     private var time = Instant.parse("2026-12-01T10:00:00Z")
-    private val dependencies = FakeCatalogDependencies(auth, now = { time })
-    private val reservations = dependencies.reservations
-    private val decisions = dependencies.reservationDecisions
-    private val circulation = dependencies.reservationCirculation
-    private val catalog = dependencies.catalog
+    private val fixture = FakeCatalogFixture(auth, now = { time })
+    private val reservationRepository = fixture.reservationRepository
+    private val bookRepository = fixture.bookRepository
     private val books = defaultFakeBooks()
     private val available = books[0].summary
     private val paused = books[1].summary
@@ -55,7 +69,7 @@ class FakeReservationRepositoryTest {
     @Test fun createsBothDurationsAndReturnsRoleSpecificDetails() = runBlocking {
         assertEquals(listOf(14, 28), LoanDuration.entries.map { it.days })
         login("student")
-        val short = success(reservations.createReservation(params(available.id, LoanDuration.DAYS_14)))
+        val short = success(CreateReservation(reservationRepository)(params(available.id, LoanDuration.DAYS_14)))
         with(short.reservation) {
             assertEquals(LoanDuration.DAYS_14, requestedDurationDays)
             assertEquals(ReservationStatus.PROCESSING, status)
@@ -75,95 +89,95 @@ class FakeReservationRepositoryTest {
         }
         assertFalse(short.isFavorite)
         assertFalse(short.hasMyReview)
-        assertEquals(short, success(reservations.getReservation(short.reservation.id)))
-        assertEquals(listOf(short), success(reservations.listMyReservations()).items)
+        assertEquals(short, success(GetReservation(reservationRepository)(short.reservation.id)))
+        assertEquals(listOf(short), success(ListMyReservations(reservationRepository)()).items)
 
         login("another")
-        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), reservations.getReservation(short.reservation.id))
-        assertTrue(success(reservations.listMyReservations()).items.isEmpty())
-        val long = success(reservations.createReservation(params(available.id, LoanDuration.DAYS_28)))
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), GetReservation(reservationRepository)(short.reservation.id))
+        assertTrue(success(ListMyReservations(reservationRepository)()).items.isEmpty())
+        val long = success(CreateReservation(reservationRepository)(params(available.id, LoanDuration.DAYS_28)))
         assertEquals(LoanDuration.DAYS_28, long.reservation.requestedDurationDays)
-        assertEquals(listOf(long), success(reservations.listMyReservations()).items)
-        assertEquals(BookStock(3, reservedCopies = 2), (catalog.getBook(available.id) as BookResult.Success).value.summary.stock)
+        assertEquals(listOf(long), success(ListMyReservations(reservationRepository)()).items)
+        assertEquals(BookStock(3, reservedCopies = 2), (GetBook(bookRepository)(available.id) as BookResult.Success).value.summary.stock)
 
         login("librarian")
         val expected = LibrarianReservation(
             short.reservation,
             StudentBrief(UUID.fromString(firstStudent.id), "Петрова", "Анна", null, 9, "Б"),
         )
-        assertEquals(expected, success(reservations.getReservation(short.reservation.id)))
+        assertEquals(expected, success(GetReservation(reservationRepository)(short.reservation.id)))
         val query = LibrarianReservationsQuery(status = ReservationStatus.PROCESSING, limit = 1)
-        val firstPage = success(reservations.listReservations(query))
-        val secondPage = success(reservations.listReservations(query.copy(offset = 1)))
+        val firstPage = success(ListReservations(reservationRepository)(query))
+        val secondPage = success(ListReservations(reservationRepository)(query.copy(offset = 1)))
         assertEquals(2, firstPage.total)
         assertEquals(2, secondPage.total)
         val items = firstPage.items + secondPage.items
-        assertEquals(items, success(reservations.listReservations()).items)
+        assertEquals(items, success(ListReservations(reservationRepository)()).items)
         assertTrue(expected in items)
         assertEquals(long.reservation, items.single { it.student.id == UUID.fromString(secondStudent.id) }.reservation)
-        assertEquals(0, success(reservations.listReservations(query.copy(status = ReservationStatus.APPROVED))).total)
+        assertEquals(0, success(ListReservations(reservationRepository)(query.copy(status = ReservationStatus.APPROVED))).total)
     }
 
     @Test fun readsCurrentBookInformationForBothRoles() = runBlocking {
         login("student")
-        val created = success(reservations.createReservation(params(available.id)))
+        val created = success(CreateReservation(reservationRepository)(params(available.id)))
         login("librarian")
-        val updated = catalog.updateBook(available.id, UpdateBookParams(title = Set("Новое название")))
+        val updated = UpdateBook(bookRepository)(available.id, UpdateBookParams(title = Set("Новое название")))
         assertTrue(updated is BookResult.Success)
         val book = created.reservation.book.copy(title = "Новое название")
-        assertEquals(book, success(reservations.listReservations()).items.single().reservation.book)
+        assertEquals(book, success(ListReservations(reservationRepository)()).items.single().reservation.book)
         login("student")
-        assertEquals(book, success(reservations.getReservation(created.reservation.id)).reservation.book)
+        assertEquals(book, success(GetReservation(reservationRepository)(created.reservation.id)).reservation.book)
     }
 
     @Test fun handlesEmptyListsAndAccessRules() = runBlocking {
-        assertEquals(failure(ReservationError.INVALID_SESSION), reservations.listMyReservations())
+        assertEquals(failure(ReservationError.INVALID_SESSION), ListMyReservations(reservationRepository)())
         login("pending")
-        assertEquals(failure(ReservationError.ACCOUNT_NOT_APPROVED), reservations.createReservation(params(available.id)))
+        assertEquals(failure(ReservationError.ACCOUNT_NOT_APPROVED), CreateReservation(reservationRepository)(params(available.id)))
         login("student")
-        assertEquals(ReservationPage<Nothing>(emptyList(), 0, 20, 0), success(reservations.listMyReservations()))
-        assertEquals(failure(ReservationError.INVALID_DATA), reservations.listMyReservations(MyReservationsQuery(limit = 101)))
-        assertEquals(failure(ReservationError.FORBIDDEN), reservations.listReservations())
-        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), reservations.getReservation(UUID(0, 1)))
-        success(reservations.createReservation(params(available.id)))
+        assertEquals(ReservationPage<Nothing>(emptyList(), 0, 20, 0), success(ListMyReservations(reservationRepository)()))
+        assertEquals(failure(ReservationError.INVALID_DATA), ListMyReservations(reservationRepository)(MyReservationsQuery(limit = 101)))
+        assertEquals(failure(ReservationError.FORBIDDEN), ListReservations(reservationRepository)())
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), GetReservation(reservationRepository)(UUID(0, 1)))
+        success(CreateReservation(reservationRepository)(params(available.id)))
         val history = MyReservationsQuery(ReservationGroup.COMPLETED, limit = 5, offset = 1)
-        assertEquals(ReservationPage<Nothing>(emptyList(), 0, 5, 1), success(reservations.listMyReservations(history)))
+        assertEquals(ReservationPage<Nothing>(emptyList(), 0, 5, 1), success(ListMyReservations(reservationRepository)(history)))
         login("librarian")
-        assertEquals(failure(ReservationError.FORBIDDEN), reservations.listMyReservations())
-        assertEquals(failure(ReservationError.FORBIDDEN), reservations.createReservation(params(available.id)))
-        assertEquals(failure(ReservationError.INVALID_DATA), reservations.listReservations(LibrarianReservationsQuery(offset = -1)))
+        assertEquals(failure(ReservationError.FORBIDDEN), ListMyReservations(reservationRepository)())
+        assertEquals(failure(ReservationError.FORBIDDEN), CreateReservation(reservationRepository)(params(available.id)))
+        assertEquals(failure(ReservationError.INVALID_DATA), ListReservations(reservationRepository)(LibrarianReservationsQuery(offset = -1)))
     }
 
     @Test fun checksBookingConflictsInContractOrderAndKeepsStockConsistent() = runBlocking {
         login("librarian")
-        assertTrue(catalog.updateBook(available.id, UpdateBookParams(totalCopies = Set(1))) is BookResult.Success)
+        assertTrue(UpdateBook(bookRepository)(available.id, UpdateBookParams(totalCopies = Set(1))) is BookResult.Success)
         login("student")
-        val results = List(2) { async { reservations.createReservation(params(available.id)) } }.awaitAll()
+        val results = List(2) { async { CreateReservation(reservationRepository)(params(available.id)) } }.awaitAll()
         assertEquals(1, results.count { it is ReservationResult.Success })
         assertEquals(1, results.count { it == failure(ReservationError.ACTIVE_RESERVATION_EXISTS) })
-        assertEquals(failure(ReservationError.BOOK_NOT_ACCEPTING_RESERVATIONS), reservations.createReservation(params(paused.id)))
-        assertEquals(failure(ReservationError.NO_AVAILABLE_COPIES), reservations.createReservation(params(outOfStock.id)))
-        assertEquals(failure(ReservationError.BOOK_NOT_FOUND), reservations.createReservation(params(archived.id)))
+        assertEquals(failure(ReservationError.BOOK_NOT_ACCEPTING_RESERVATIONS), CreateReservation(reservationRepository)(params(paused.id)))
+        assertEquals(failure(ReservationError.NO_AVAILABLE_COPIES), CreateReservation(reservationRepository)(params(outOfStock.id)))
+        assertEquals(failure(ReservationError.BOOK_NOT_FOUND), CreateReservation(reservationRepository)(params(archived.id)))
 
         login("another")
-        assertEquals(failure(ReservationError.NO_AVAILABLE_COPIES), reservations.createReservation(params(available.id)))
-        assertEquals(BookStock(1, reservedCopies = 1), (catalog.getBook(available.id) as BookResult.Success).value.summary.stock)
+        assertEquals(failure(ReservationError.NO_AVAILABLE_COPIES), CreateReservation(reservationRepository)(params(available.id)))
+        assertEquals(BookStock(1, reservedCopies = 1), (GetBook(bookRepository)(available.id) as BookResult.Success).value.summary.stock)
 
-        val overdue = FakeCatalogDependencies(auth, setOf(UUID.fromString(secondStudent.id))).reservations
-        assertEquals(failure(ReservationError.OVERDUE_BLOCK), overdue.createReservation(params(paused.id)))
-        assertEquals(failure(ReservationError.OVERDUE_BLOCK), overdue.createReservation(params(outOfStock.id)))
-        assertEquals(failure(ReservationError.BOOK_NOT_FOUND), overdue.createReservation(params(archived.id)))
-        assertTrue(success(overdue.listMyReservations()).items.isEmpty())
+        val overdue = FakeCatalogFixture(auth, setOf(UUID.fromString(secondStudent.id))).reservationRepository
+        assertEquals(failure(ReservationError.OVERDUE_BLOCK), CreateReservation(overdue)(params(paused.id)))
+        assertEquals(failure(ReservationError.OVERDUE_BLOCK), CreateReservation(overdue)(params(outOfStock.id)))
+        assertEquals(failure(ReservationError.BOOK_NOT_FOUND), CreateReservation(overdue)(params(archived.id)))
+        assertTrue(success(ListMyReservations(overdue)()).items.isEmpty())
     }
 
     @Test fun approvesEitherDurationAndReturnsTheUpdatedReservation() = runBlocking {
         for (duration in LoanDuration.entries) {
             login(if (duration == LoanDuration.DAYS_14) "student" else "another")
             val requested = LoanDuration.entries.single { it != duration }
-            val created = success(reservations.createReservation(params(available.id, requested))).reservation
+            val created = success(CreateReservation(reservationRepository)(params(available.id, requested))).reservation
             login("librarian")
             val approval = ApproveReservationParams(created.id, duration)
-            val approved = success(decisions.approveReservation(approval))
+            val approved = success(ApproveReservation(reservationRepository)(approval))
             assertEquals(
                 created.copy(
                     status = ReservationStatus.APPROVED,
@@ -173,9 +187,9 @@ class FakeReservationRepositoryTest {
                 ),
                 approved.reservation,
             )
-            assertEquals(approved, success(reservations.getReservation(created.id)))
-            assertTrue(approved in success(reservations.listReservations()).items)
-            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), decisions.approveReservation(approval))
+            assertEquals(approved, success(GetReservation(reservationRepository)(created.id)))
+            assertTrue(approved in success(ListReservations(reservationRepository)()).items)
+            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), ApproveReservation(reservationRepository)(approval))
         }
         assertEquals(2, stock().reservedCopies)
     }
@@ -183,29 +197,29 @@ class FakeReservationRepositoryTest {
     @Test fun rejectsWithTrimmedOptionalReasonAndReleasesStock() = runBlocking {
         for ((input, expected) in listOf("  Нет экземпляра  " to "Нет экземпляра", null to null, " \t" to null)) {
             login("student")
-            val created = success(reservations.createReservation(params(available.id))).reservation
+            val created = success(CreateReservation(reservationRepository)(params(available.id))).reservation
             login("librarian")
             val tooLong = RejectReservationParams(created.id, "x".repeat(501))
-            assertEquals(failure(ReservationError.INVALID_DATA), decisions.rejectReservation(tooLong))
+            assertEquals(failure(ReservationError.INVALID_DATA), RejectReservation(reservationRepository)(tooLong))
             assertEquals(1, stock().reservedCopies)
 
             val rejection = if (input == null) RejectReservationParams(created.id) else RejectReservationParams(created.id, input)
-            val rejected = success(decisions.rejectReservation(rejection))
+            val rejected = success(RejectReservation(reservationRepository)(rejection))
             assertEquals(
                 created.copy(status = ReservationStatus.REJECTED, closedAt = time, rejectionReason = expected),
                 rejected.reservation,
             )
-            assertEquals(rejected, success(reservations.getReservation(created.id)))
-            assertTrue(success(reservations.listReservations()).items.isEmpty())
-            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), decisions.rejectReservation(rejection))
+            assertEquals(rejected, success(GetReservation(reservationRepository)(created.id)))
+            assertTrue(success(ListReservations(reservationRepository)()).items.isEmpty())
+            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), RejectReservation(reservationRepository)(rejection))
         }
         assertEquals(BookStock(3), stock())
     }
 
     @Test fun cancelsAsOwnerAndLibrarianPreservingApprovalFields() = runBlocking {
         login("student")
-        val first = success(reservations.createReservation(params(available.id))).reservation
-        val studentCancellation = success(decisions.cancelReservation(first.id))
+        val first = success(CreateReservation(reservationRepository)(params(available.id))).reservation
+        val studentCancellation = success(CancelReservation(reservationRepository)(first.id))
         assertEquals(
             StudentReservation(first.copy(
                 status = ReservationStatus.COMPLETED,
@@ -214,17 +228,17 @@ class FakeReservationRepositoryTest {
             )),
             studentCancellation,
         )
-        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), decisions.cancelReservation(first.id))
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), CancelReservation(reservationRepository)(first.id))
         assertEquals(
             listOf(studentCancellation),
-            success(reservations.listMyReservations(MyReservationsQuery(ReservationGroup.COMPLETED))).items,
+            success(ListMyReservations(reservationRepository)(MyReservationsQuery(ReservationGroup.COMPLETED))).items,
         )
 
-        val second = success(reservations.createReservation(params(available.id))).reservation
+        val second = success(CreateReservation(reservationRepository)(params(available.id))).reservation
         login("librarian")
-        val approved = success(decisions.approveReservation(ApproveReservationParams(second.id, LoanDuration.DAYS_28)))
+        val approved = success(ApproveReservation(reservationRepository)(ApproveReservationParams(second.id, LoanDuration.DAYS_28)))
         time = checkNotNull(approved.reservation.pickupDeadlineAt) - 1.nanoseconds
-        val librarianCancellation = success(decisions.cancelReservation(second.id))
+        val librarianCancellation = success(CancelReservation(reservationRepository)(second.id))
         assertEquals(
             approved.copy(reservation = approved.reservation.copy(
                 status = ReservationStatus.COMPLETED,
@@ -238,49 +252,49 @@ class FakeReservationRepositoryTest {
 
     @Test fun expiresAtPickupDeadlineAndReturnsConflictOnEveryCancellationAttempt() = runBlocking {
         login("student")
-        val id = success(reservations.createReservation(params(available.id))).reservation.id
+        val id = success(CreateReservation(reservationRepository)(params(available.id))).reservation.id
         login("librarian")
-        val approved = success(decisions.approveReservation(ApproveReservationParams(id, LoanDuration.DAYS_14)))
+        val approved = success(ApproveReservation(reservationRepository)(ApproveReservationParams(id, LoanDuration.DAYS_14)))
         time = checkNotNull(approved.reservation.pickupDeadlineAt)
-        assertEquals(failure(ReservationError.PICKUP_EXPIRED), decisions.cancelReservation(id))
-        assertEquals(failure(ReservationError.PICKUP_EXPIRED), decisions.cancelReservation(id))
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), CancelReservation(reservationRepository)(id))
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), CancelReservation(reservationRepository)(id))
 
         val expired = approved.reservation.copy(
             status = ReservationStatus.COMPLETED,
             closedAt = time,
             closeReason = CloseReason.PICKUP_EXPIRED,
         )
-        assertEquals(approved.copy(reservation = expired), success(reservations.getReservation(id)))
-        assertTrue(success(reservations.listReservations()).items.isEmpty())
-        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), decisions.rejectReservation(RejectReservationParams(id)))
+        assertEquals(approved.copy(reservation = expired), success(GetReservation(reservationRepository)(id)))
+        assertTrue(success(ListReservations(reservationRepository)()).items.isEmpty())
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), RejectReservation(reservationRepository)(RejectReservationParams(id)))
         login("student")
-        assertEquals(failure(ReservationError.PICKUP_EXPIRED), decisions.cancelReservation(id))
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), CancelReservation(reservationRepository)(id))
         assertEquals(
             listOf(StudentReservation(expired)),
-            success(reservations.listMyReservations(MyReservationsQuery(ReservationGroup.COMPLETED))).items,
+            success(ListMyReservations(reservationRepository)(MyReservationsQuery(ReservationGroup.COMPLETED))).items,
         )
         assertEquals(BookStock(3), stock())
-        assertTrue(reservations.createReservation(params(available.id)) is ReservationResult.Success)
+        assertTrue(CreateReservation(reservationRepository)(params(available.id)) is ReservationResult.Success)
     }
 
     @Test fun refreshesExpiredStockBeforeCatalogOperationsAndChecksDecisionAccess() = runBlocking {
         val approveMissing = ApproveReservationParams(UUID(0, 1), LoanDuration.DAYS_14)
-        assertEquals(failure(ReservationError.INVALID_SESSION), decisions.approveReservation(approveMissing))
+        assertEquals(failure(ReservationError.INVALID_SESSION), ApproveReservation(reservationRepository)(approveMissing))
         login("pending")
-        assertEquals(failure(ReservationError.ACCOUNT_NOT_APPROVED), decisions.cancelReservation(approveMissing.reservationId))
+        assertEquals(failure(ReservationError.ACCOUNT_NOT_APPROVED), CancelReservation(reservationRepository)(approveMissing.reservationId))
         login("student")
-        val id = success(reservations.createReservation(params(available.id))).reservation.id
+        val id = success(CreateReservation(reservationRepository)(params(available.id))).reservation.id
         val approve = approveMissing.copy(reservationId = id)
-        assertEquals(failure(ReservationError.FORBIDDEN), decisions.approveReservation(approve))
-        assertEquals(failure(ReservationError.FORBIDDEN), decisions.rejectReservation(RejectReservationParams(id)))
+        assertEquals(failure(ReservationError.FORBIDDEN), ApproveReservation(reservationRepository)(approve))
+        assertEquals(failure(ReservationError.FORBIDDEN), RejectReservation(reservationRepository)(RejectReservationParams(id)))
         login("another")
-        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), decisions.cancelReservation(id))
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), CancelReservation(reservationRepository)(id))
         login("librarian")
-        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), decisions.approveReservation(approveMissing))
-        success(decisions.approveReservation(approve))
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), ApproveReservation(reservationRepository)(approveMissing))
+        success(ApproveReservation(reservationRepository)(approve))
         time += 72.hours
-        assertTrue(catalog.archiveBook(available.id) is BookResult.Success)
-        val expired = success(reservations.getReservation(id)).reservation
+        assertTrue(ArchiveBook(bookRepository)(available.id) is BookResult.Success)
+        val expired = success(GetReservation(reservationRepository)(id)).reservation
         assertEquals(CloseReason.PICKUP_EXPIRED, expired.closeReason)
         assertTrue(expired.book.archived)
     }
@@ -293,7 +307,7 @@ class FakeReservationRepositoryTest {
             val id = approved.reservation.id
             time = checkNotNull(approved.reservation.pickupDeadlineAt) - 1.nanoseconds
 
-            val issued = success(circulation.issueReservation(id))
+            val issued = success(IssueReservation(reservationRepository)(id))
             assertEquals(
                 approved.copy(reservation = approved.reservation.copy(
                     status = ReservationStatus.ISSUED,
@@ -302,8 +316,8 @@ class FakeReservationRepositoryTest {
                 )),
                 issued,
             )
-            assertEquals(issued, success(reservations.getReservation(id)))
-            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.issueReservation(id))
+            assertEquals(issued, success(GetReservation(reservationRepository)(id)))
+            assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), IssueReservation(reservationRepository)(id))
         }
         assertEquals(BookStock(3, borrowedCopies = 2), stock())
     }
@@ -311,11 +325,11 @@ class FakeReservationRepositoryTest {
     @Test fun completesReturnBeforeDueAtAndRejectsRepeatedReturn() = runBlocking {
         val approved = approveForCirculation(LoanDuration.DAYS_14)
         val id = approved.reservation.id
-        val issued = success(circulation.issueReservation(id))
+        val issued = success(IssueReservation(reservationRepository)(id))
         time = checkNotNull(issued.reservation.dueAt) - 1.nanoseconds
-        assertEquals(issued, success(reservations.getReservation(id)))
+        assertEquals(issued, success(GetReservation(reservationRepository)(id)))
 
-        val returned = success(circulation.completeReservation(id))
+        val returned = success(CompleteReservation(reservationRepository)(id))
         assertEquals(
             issued.copy(reservation = issued.reservation.copy(
                 status = ReservationStatus.COMPLETED,
@@ -324,32 +338,32 @@ class FakeReservationRepositoryTest {
             )),
             returned,
         )
-        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.completeReservation(id))
-        assertTrue(success(reservations.listReservations()).items.isEmpty())
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), CompleteReservation(reservationRepository)(id))
+        assertTrue(success(ListReservations(reservationRepository)()).items.isEmpty())
         assertEquals(BookStock(3), stock())
         login("student")
-        val history = success(reservations.listMyReservations(MyReservationsQuery(ReservationGroup.COMPLETED)))
+        val history = success(ListMyReservations(reservationRepository)(MyReservationsQuery(ReservationGroup.COMPLETED)))
         assertEquals(listOf(StudentReservation(returned.reservation)), history.items)
     }
 
     @Test fun showsOverdueAtDueAtAndUnblocksBookingsAfterReturn() = runBlocking {
         val approved = approveForCirculation(LoanDuration.DAYS_14)
         val id = approved.reservation.id
-        val issued = success(circulation.issueReservation(id))
+        val issued = success(IssueReservation(reservationRepository)(id))
         time = checkNotNull(issued.reservation.dueAt)
         val overdue = issued.copy(reservation = issued.reservation.copy(status = ReservationStatus.OVERDUE))
         val overdueQuery = LibrarianReservationsQuery(status = ReservationStatus.OVERDUE)
-        assertEquals(listOf(overdue), success(reservations.listReservations(overdueQuery)).items)
-        assertEquals(overdue, success(reservations.getReservation(id)))
+        assertEquals(listOf(overdue), success(ListReservations(reservationRepository)(overdueQuery)).items)
+        assertEquals(overdue, success(GetReservation(reservationRepository)(id)))
         assertEquals(BookStock(3, borrowedCopies = 1), stock())
 
         login("student")
-        assertEquals(listOf(StudentReservation(overdue.reservation)), success(reservations.listMyReservations()).items)
-        assertEquals(failure(ReservationError.OVERDUE_BLOCK), reservations.createReservation(params(available.id)))
+        assertEquals(listOf(StudentReservation(overdue.reservation)), success(ListMyReservations(reservationRepository)()).items)
+        assertEquals(failure(ReservationError.OVERDUE_BLOCK), CreateReservation(reservationRepository)(params(available.id)))
 
         login("librarian")
         time += 1.hours
-        val returned = success(circulation.completeReservation(id))
+        val returned = success(CompleteReservation(reservationRepository)(id))
         assertEquals(
             overdue.copy(reservation = overdue.reservation.copy(
                 status = ReservationStatus.COMPLETED,
@@ -358,10 +372,10 @@ class FakeReservationRepositoryTest {
             )),
             returned,
         )
-        assertTrue(success(reservations.listReservations(overdueQuery)).items.isEmpty())
+        assertTrue(success(ListReservations(reservationRepository)(overdueQuery)).items.isEmpty())
         assertEquals(BookStock(3), stock())
         login("student")
-        assertTrue(reservations.createReservation(params(available.id)) is ReservationResult.Success)
+        assertTrue(CreateReservation(reservationRepository)(params(available.id)) is ReservationResult.Success)
     }
 
     @Test fun refusesIssueAtPickupDeadlineAndOnSubsequentAttempts() = runBlocking {
@@ -369,34 +383,34 @@ class FakeReservationRepositoryTest {
         val id = approved.reservation.id
         val deadline = checkNotNull(approved.reservation.pickupDeadlineAt)
         time = deadline
-        assertEquals(failure(ReservationError.PICKUP_EXPIRED), circulation.issueReservation(id))
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), IssueReservation(reservationRepository)(id))
         time += 1.hours
-        assertEquals(failure(ReservationError.PICKUP_EXPIRED), circulation.issueReservation(id))
-        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.completeReservation(id))
+        assertEquals(failure(ReservationError.PICKUP_EXPIRED), IssueReservation(reservationRepository)(id))
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), CompleteReservation(reservationRepository)(id))
         assertEquals(
             approved.copy(reservation = approved.reservation.copy(
                 status = ReservationStatus.COMPLETED,
                 closedAt = deadline,
                 closeReason = CloseReason.PICKUP_EXPIRED,
             )),
-            success(reservations.getReservation(id)),
+            success(GetReservation(reservationRepository)(id)),
         )
         assertEquals(BookStock(3), stock())
     }
 
     @Test fun refusesIssueAndReturnForUnauthorizedOrMissingReservations() = runBlocking {
         val missing = UUID(0, 1)
-        assertEquals(failure(ReservationError.INVALID_SESSION), circulation.issueReservation(missing))
-        assertEquals(failure(ReservationError.INVALID_SESSION), circulation.completeReservation(missing))
+        assertEquals(failure(ReservationError.INVALID_SESSION), IssueReservation(reservationRepository)(missing))
+        assertEquals(failure(ReservationError.INVALID_SESSION), CompleteReservation(reservationRepository)(missing))
         login("student")
-        val id = success(reservations.createReservation(params(available.id))).reservation.id
-        assertEquals(failure(ReservationError.FORBIDDEN), circulation.issueReservation(id))
-        assertEquals(failure(ReservationError.FORBIDDEN), circulation.completeReservation(id))
+        val id = success(CreateReservation(reservationRepository)(params(available.id))).reservation.id
+        assertEquals(failure(ReservationError.FORBIDDEN), IssueReservation(reservationRepository)(id))
+        assertEquals(failure(ReservationError.FORBIDDEN), CompleteReservation(reservationRepository)(id))
         login("librarian")
-        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), circulation.issueReservation(missing))
-        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), circulation.completeReservation(missing))
-        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.issueReservation(id))
-        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), circulation.completeReservation(id))
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), IssueReservation(reservationRepository)(missing))
+        assertEquals(failure(ReservationError.RESERVATION_NOT_FOUND), CompleteReservation(reservationRepository)(missing))
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), IssueReservation(reservationRepository)(id))
+        assertEquals(failure(ReservationError.INVALID_RESERVATION_STATE), CompleteReservation(reservationRepository)(id))
         assertEquals(BookStock(3, reservedCopies = 1), stock())
     }
 
@@ -406,12 +420,12 @@ class FakeReservationRepositoryTest {
         requested: LoanDuration = LoanDuration.DAYS_14,
     ): LibrarianReservation {
         login(student)
-        val id = success(reservations.createReservation(params(available.id, requested))).reservation.id
+        val id = success(CreateReservation(reservationRepository)(params(available.id, requested))).reservation.id
         login("librarian")
-        return success(decisions.approveReservation(ApproveReservationParams(id, duration)))
+        return success(ApproveReservation(reservationRepository)(ApproveReservationParams(id, duration)))
     }
 
-    private suspend fun stock() = (catalog.getBook(available.id) as BookResult.Success).value.summary.stock
+    private suspend fun stock() = (GetBook(bookRepository)(available.id) as BookResult.Success).value.summary.stock
 
     private suspend fun login(login: String) {
         assertTrue(auth.login(LoginParams(login, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)

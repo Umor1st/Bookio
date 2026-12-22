@@ -34,7 +34,6 @@ import ru.bookio.bookio.data.local.TokenStore
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
 import ru.bookio.bookio.data.remote.RemoteApiFailure
 import ru.bookio.bookio.data.remote.configureBookioClient
-import ru.bookio.bookio.di.AuthDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.AuthSession
 import ru.bookio.bookio.domain.model.User
@@ -46,6 +45,10 @@ import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.LogoutResult
 import ru.bookio.bookio.domain.repository.RegisterStudentParams
 import ru.bookio.bookio.domain.repository.RestoreSessionResult
+import ru.bookio.bookio.domain.usecase.DeleteOwnAccount
+import ru.bookio.bookio.domain.usecase.GetCurrentSession
+import ru.bookio.bookio.domain.usecase.Login
+import kotlin.time.Duration.Companion.milliseconds
 
 class DefaultAuthRepositoryTest {
     private val now = Instant.parse("2026-11-25T12:00:00Z")
@@ -231,7 +234,7 @@ class DefaultAuthRepositoryTest {
         }) { repository ->
             assertTrue(repository.login(login) is AuthResult.Success)
             val logout = async { repository.logout() }
-            withTimeout(2_000) { started.await() }
+            withTimeout(2_000.milliseconds) { started.await() }
             assertFalse(logout.isCompleted)
             assertNull(tokens.value)
             assertNull(repository.session.value)
@@ -311,7 +314,7 @@ class DefaultAuthRepositoryTest {
                     if (path == "login") repository.login(login) else repository.registerStudent(registration)
                 }
 
-                withTimeout(2_000) {
+                withTimeout(2_000.milliseconds) {
                     pending.await()
                     assertEquals(LogoutResult.SUCCESS, repository.logout())
                     assertNull(tokens.value)
@@ -344,7 +347,7 @@ class DefaultAuthRepositoryTest {
         }) { repository ->
             assertTrue(repository.login(login) is AuthResult.Success)
             val restore = async { repository.restoreSession() }
-            withTimeout(2_000) {
+            withTimeout(2_000.milliseconds) {
                 pending.await()
                 assertEquals(LogoutResult.SUCCESS, repository.logout())
                 assertNull(tokens.value)
@@ -372,7 +375,7 @@ class DefaultAuthRepositoryTest {
             }
         }) { repository ->
             val restore = async { repository.restoreSession() }
-            val newSession = withTimeout(2_000) {
+            val newSession = withTimeout(2_000.milliseconds) {
                 pending.await()
                 (repository.login(login) as AuthResult.Success).session
             }
@@ -398,7 +401,7 @@ class DefaultAuthRepositoryTest {
             }
             val signIn = async { repository.login(login) }
             val logout = try {
-                withTimeout(2_000) { writing.await() }
+                withTimeout(2_000.milliseconds) { writing.await() }
                 async(start = CoroutineStart.UNDISPATCHED) { repository.logout() }.also {
                     assertFalse(it.isCompleted)
                     it.cancel()
@@ -407,7 +410,7 @@ class DefaultAuthRepositoryTest {
                 finishWrite.complete(Unit)
             }
             signIn.await()
-            withTimeout(2_000) { logout.join() }
+            withTimeout(2_000.milliseconds) { logout.join() }
             assertTrue(logout.isCancelled)
             assertNull(tokens.value)
             assertNull(repository.session.value)
@@ -449,7 +452,7 @@ class DefaultAuthRepositoryTest {
             checkRequest(request, "logout", HttpMethod.Post, TOKEN)
             awaitCancellation()
         }) { repository ->
-            assertEquals(LogoutResult.SUCCESS, withTimeout(6_000) { repository.logout() })
+            assertEquals(LogoutResult.SUCCESS, withTimeout(6_000.milliseconds) { repository.logout() })
             assertNull(tokens.value)
             assertNull(repository.session.value)
         }
@@ -483,11 +486,10 @@ class DefaultAuthRepositoryTest {
                 else -> error("Unexpected request")
             }
         }) { repository ->
-            val auth = AuthDependencies(repository)
-            assertTrue(auth.login(login) is AuthResult.Success)
+            assertTrue(Login(repository)(login) is AuthResult.Success)
 
-            assertEquals(DeleteOwnAccountResult.SUCCESS, auth.deleteOwnAccount("Raw-\"pass"))
-            assertNull(auth.getCurrentSession())
+            assertEquals(DeleteOwnAccountResult.SUCCESS, DeleteOwnAccount(repository)("Raw-\"pass"))
+            assertNull(GetCurrentSession(repository)())
             assertNull(tokens.value)
             assertEquals(1, tokens.clears)
         }
@@ -610,7 +612,7 @@ class DefaultAuthRepositoryTest {
                 assertTrue(repository.login(login) is AuthResult.Success)
                 val deleting = async { repository.deleteOwnAccount(PASSWORD) }
                 val newSession = try {
-                    withTimeout(2_000) {
+                    withTimeout(2_000.milliseconds) {
                         pending.await()
                         (repository.login(login) as AuthResult.Success).session
                     }

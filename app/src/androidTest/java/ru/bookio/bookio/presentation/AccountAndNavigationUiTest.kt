@@ -9,18 +9,23 @@ import ru.bookio.bookio.R
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.bookio.bookio.domain.model.*
-import ru.bookio.bookio.di.AuthDependencies
-import ru.bookio.bookio.di.FakeAuthRepository
+import ru.bookio.bookio.domain.usecase.DeleteOwnAccount
+import ru.bookio.bookio.domain.usecase.Login
+import ru.bookio.bookio.domain.usecase.Logout
+import ru.bookio.bookio.domain.usecase.ObserveAuthSession
+import ru.bookio.bookio.domain.usecase.RegisterStudent
+import ru.bookio.bookio.domain.usecase.RestoreSession
+import ru.bookio.bookio.fixtures.FakeAuthRepository
 import ru.bookio.bookio.presentation.auth.*
 import ru.bookio.bookio.presentation.ui.theme.BookioTheme
 
 @RunWith(AndroidJUnit4::class)
 class AccountAndNavigationUiTest : ScreenTestCase() {
     @Test fun loginAndLogoutThroughActualAuthRoute() = run {
-        val fake = AuthDependencies(FakeAuthRepository())
+        val fake = FakeAuthRepository()
         val model = compose.runOnIdle {
-            AuthViewModel(fake.login, fake.registerStudent, fake.restoreSession, fake.logout,
-                fake.observeAuthSession, fake.deleteOwnAccount)
+            AuthViewModel(Login(fake), RegisterStudent(fake), RestoreSession(fake), Logout(fake),
+                ObserveAuthSession(fake), DeleteOwnAccount(fake))
         }
         step("Введённые данные открывают раздел ученика через AuthViewModel") {
             compose.setContent {

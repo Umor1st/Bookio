@@ -28,18 +28,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.bookio.bookio.BuildConfig
 import ru.bookio.bookio.MainActivity
-import ru.bookio.bookio.di.FakeAuthRepository
-import ru.bookio.bookio.di.FakeCatalogDependencies
-import ru.bookio.bookio.di.FakeStudentRepository
 import ru.bookio.bookio.di.RepositoryBindings
 import ru.bookio.bookio.domain.model.BookSummary
-import ru.bookio.bookio.domain.repository.AuthResult
-import ru.bookio.bookio.domain.repository.BookResult
-import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.AuthRepository
+import ru.bookio.bookio.domain.repository.AuthResult
 import ru.bookio.bookio.domain.repository.BookCoverRepository
 import ru.bookio.bookio.domain.repository.BookRepository
+import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.FavoritesRepository
+import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.ReservationCirculation
 import ru.bookio.bookio.domain.repository.ReservationCreator
 import ru.bookio.bookio.domain.repository.ReservationDecisions
@@ -47,6 +44,11 @@ import ru.bookio.bookio.domain.repository.ReservationReader
 import ru.bookio.bookio.domain.repository.ReviewRepository
 import ru.bookio.bookio.domain.repository.StudentDirectoryRepository
 import ru.bookio.bookio.domain.repository.StudentRepository
+import ru.bookio.bookio.domain.usecase.AddFavorite
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
+import ru.bookio.bookio.fixtures.FakeStudentRepository
 
 @HiltAndroidTest
 @UninstallModules(RepositoryBindings::class)
@@ -56,7 +58,7 @@ class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withCom
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
     private val authRepository = FakeAuthRepository()
     private val studentRepository = FakeStudentRepository()
-    private val books = FakeCatalogDependencies(authRepository)
+    private val books = FakeCatalogFixture(authRepository)
 
     @BindValue @JvmField val authRepositoryBinding: AuthRepository = authRepository
     @BindValue @JvmField val studentRepositoryBinding: StudentRepository = studentRepository
@@ -260,9 +262,9 @@ class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withCom
     private fun launch(login: String, favorite: Boolean = false): BookSummary {
         val firstBook = runBlocking {
             assertTrue(authRepository.login(LoginParams(login, FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
-            (books.catalog.listBooks() as BookResult.Success).value.items.first {
+            (ListBooks(books.bookRepository)() as BookResult.Success).value.items.first {
                 it.acceptingReservations && it.stock.availableCopies > 0
-            }.also { if (favorite) assertTrue(books.favorites.addFavorite(it.id) is BookResult.Success) }
+            }.also { if (favorite) assertTrue(AddFavorite(books.bookRepository)(it.id) is BookResult.Success) }
         }
         hilt.inject()
         scenario = ActivityScenario.launch(MainActivity::class.java)

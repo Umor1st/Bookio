@@ -10,22 +10,29 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import ru.bookio.bookio.di.AuthDependencies
-import ru.bookio.bookio.di.FakeAuthRepository
-import ru.bookio.bookio.di.defaultFakeUsers
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.defaultFakeUsers
 import ru.bookio.bookio.domain.repository.AuthResult
 import ru.bookio.bookio.domain.repository.LoginParams
+import ru.bookio.bookio.domain.usecase.DeleteOwnAccount
+import ru.bookio.bookio.domain.usecase.Login
+import ru.bookio.bookio.domain.usecase.Logout
+import ru.bookio.bookio.domain.usecase.ObserveAuthSession
+import ru.bookio.bookio.domain.usecase.RegisterStudent
+import ru.bookio.bookio.domain.usecase.RestoreSession
 import ru.bookio.bookio.presentation.auth.*
+import kotlin.time.Duration.Companion.milliseconds
 
 @RunWith(AndroidJUnit4::class)
 class AccountDeletionFlowTest {
     private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(10_000) { while (!condition()) delay(20) }
+    private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(10_000.milliseconds) { while (!condition()) delay(
+        20.milliseconds
+    ) }
     private suspend fun createVm(fake: FakeAuthRepository): AuthViewModel {
         assertTrue(fake.login(LoginParams("student", FakeAuthRepository.FAKE_PASSWORD)) is AuthResult.Success)
-        val d = AuthDependencies(fake)
         lateinit var vm: AuthViewModel
-        onMain { vm = AuthViewModel(d.login, d.registerStudent, d.restoreSession, d.logout, d.observeAuthSession, d.deleteOwnAccount) }
+        onMain { vm = AuthViewModel(Login(fake), RegisterStudent(fake), RestoreSession(fake), Logout(fake), ObserveAuthSession(fake), DeleteOwnAccount(fake)) }
         waitUntil { vm.state.value.page == AuthPage.ACTIVE && !vm.state.value.busy }
         onMain { vm.accept(AuthIntent.OpenDeleteAccount) }
         return vm

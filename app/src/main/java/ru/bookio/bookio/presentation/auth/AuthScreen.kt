@@ -168,7 +168,7 @@ fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {
             AuthPage.ACTIVE -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text(stringResource(R.string.ui_vhod_vypolnen), color = c.text, fontSize = BookioTextSize.title, fontWeight = BookioFontWeight.bold)
                 Spacer(Modifier.height(12.dp))
-                Text(if (state.session?.user?.role == ru.bookio.bookio.domain.model.UserRole.LIBRARIAN) stringResource(R.string.ui_bibliotekar) else stringResource(R.string.ui_uchenik), color = c.muted)
+                Text(if (state.session?.user?.role == UserRole.LIBRARIAN) stringResource(R.string.ui_bibliotekar) else stringResource(R.string.ui_uchenik), color = c.muted)
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.ui_osnovnoy_razdel_prilozheniya_poka_razrabatyvaetsya), color = c.muted)
                 Spacer(Modifier.height(24.dp))

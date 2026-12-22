@@ -29,8 +29,6 @@ import ru.bookio.bookio.data.local.TokenStore
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
 import ru.bookio.bookio.data.remote.StudentRemoteDataSource
 import ru.bookio.bookio.data.remote.configureBookioClient
-import ru.bookio.bookio.di.AuthDependencies
-import ru.bookio.bookio.di.StudentDirectoryDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.model.MiddleNamePatch
 import ru.bookio.bookio.domain.model.Student
@@ -43,6 +41,11 @@ import ru.bookio.bookio.domain.repository.StudentDirectoryQuery
 import ru.bookio.bookio.domain.repository.StudentError
 import ru.bookio.bookio.domain.repository.StudentListQuery
 import ru.bookio.bookio.domain.repository.StudentResult
+import ru.bookio.bookio.domain.usecase.DecideStudentRegistration
+import ru.bookio.bookio.domain.usecase.GetStudent
+import ru.bookio.bookio.domain.usecase.ListStudents
+import ru.bookio.bookio.domain.usecase.LoadPendingStudents
+import ru.bookio.bookio.domain.usecase.UpdateStudent
 
 class DefaultStudentRepositoryTest {
     @Test fun pendingUseCaseSendsStatusAndPaginationAndMapsPage() = runBlocking {
@@ -54,11 +57,10 @@ class DefaultStudentRepositoryTest {
                 request.url.parameters.entries().associate { it.key to it.value },
             )
             json("""{"items":[${studentJson("PENDING")}],"total":23,"limit":10,"offset":5}""")
-        }) { auth, students, _ ->
-            val dependencies = AuthDependencies(auth, students)
+        }) { _, students, _ ->
             assertEquals(
                 StudentResult.Success(StudentPage(listOf(student(AccountStatus.PENDING)), 23, 10, 5)),
-                dependencies.loadPendingStudents(limit = 10, offset = 5),
+                LoadPendingStudents(students)(limit = 10, offset = 5),
             )
         }
     }
@@ -75,7 +77,7 @@ class DefaultStudentRepositoryTest {
         }) { _, students, _ ->
             assertEquals(
                 StudentResult.Success(StudentPage(emptyList(), 0, 20, 0)),
-                StudentDirectoryDependencies(students).listStudents(),
+                ListStudents(students)(),
             )
         }
     }
@@ -101,11 +103,10 @@ class DefaultStudentRepositoryTest {
             val next = studentJson("ACTIVE", lastName = second.lastName).replace(ID.toString(), secondId.toString())
             json("""{"items":[$first,$next],"total":11,"limit":2,"offset":4}""")
         }) { _, students, _ ->
-            val directory = StudentDirectoryDependencies(students)
             val query = StudentDirectoryQuery(AccountStatus.ACTIVE, 8, " а ", true, 2, 4)
             assertEquals(
                 StudentResult.Success(StudentPage(listOf(student(AccountStatus.ACTIVE), second), 11, 2, 4)),
-                directory.listStudents(query),
+                ListStudents(students)(query),
             )
         }
     }
@@ -119,7 +120,7 @@ class DefaultStudentRepositoryTest {
         }) { _, students, _ ->
             assertEquals(
                 StudentResult.Success(student(AccountStatus.ACTIVE).copy(hasOverdue = false)),
-                StudentDirectoryDependencies(students).getStudent(ID),
+                GetStudent(students)(ID),
             )
         }
     }
@@ -131,7 +132,7 @@ class DefaultStudentRepositoryTest {
         }) { _, students, _ ->
             assertEquals(
                 StudentResult.Success(student(AccountStatus.ACTIVE).copy(grade = 9)),
-                StudentDirectoryDependencies(students).updateStudent(ID, StudentProfilePatch(grade = 9)),
+                UpdateStudent(students)(ID, StudentProfilePatch(grade = 9)),
             )
         }
     }
@@ -143,7 +144,7 @@ class DefaultStudentRepositoryTest {
         }) { _, students, _ ->
             assertEquals(
                 StudentResult.Success(student(AccountStatus.ACTIVE)),
-                StudentDirectoryDependencies(students).updateStudent(
+                UpdateStudent(students)(
                     ID,
                     StudentProfilePatch(middleName = MiddleNamePatch.Set(null)),
                 ),
@@ -160,11 +161,10 @@ class DefaultStudentRepositoryTest {
                 apiError(HttpStatusCode.BadRequest, "INVALID_DATA")
             }
         }) { _, students, _ ->
-            val directory = StudentDirectoryDependencies(students)
-            assertEquals(StudentResult.Failure(StudentError.STUDENT_NOT_FOUND), directory.getStudent(ID))
+            assertEquals(StudentResult.Failure(StudentError.STUDENT_NOT_FOUND), GetStudent(students)(ID))
             assertEquals(
                 StudentResult.Failure(StudentError.INVALID_DATA),
-                directory.updateStudent(ID, StudentProfilePatch(lastName = "")),
+                UpdateStudent(students)(ID, StudentProfilePatch(lastName = "")),
             )
         }
     }
@@ -182,10 +182,10 @@ class DefaultStudentRepositoryTest {
                     Json.parseToJsonElement(body.bytes().decodeToString()),
                 )
                 json(studentJson(decision.status.name, lastName = "Петров"))
-            }) { auth, students, _ ->
+            }) { _, students, _ ->
                 assertEquals(
                     StudentResult.Success(student(decision.status).copy(lastName = "Петров")),
-                    AuthDependencies(auth, students).decideStudentRegistration(ID, decision),
+                    DecideStudentRegistration(students)(ID, decision),
                 )
             }
         }

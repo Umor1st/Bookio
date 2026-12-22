@@ -1,4 +1,4 @@
-package ru.bookio.bookio.di
+package ru.bookio.bookio.fixtures
 
 import java.util.UUID
 import kotlin.time.Instant
@@ -7,7 +7,7 @@ import ru.bookio.bookio.domain.model.BookReview
 import ru.bookio.bookio.domain.model.BookStock
 import ru.bookio.bookio.domain.model.BookSummary
 
-internal fun defaultFakeBooks(): List<BookDetail> = listOf(
+fun defaultFakeBooks(): List<BookDetail> = listOf(
     fakeBook(
         number = 1,
         title = "Двенадцать стульев",

@@ -1,4 +1,4 @@
-package ru.bookio.bookio.di
+package ru.bookio.bookio.fixtures
 
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -72,7 +72,7 @@ class FakeBookRepository internal constructor(
         mutex.withLock { nextError = error }
     }
 
-    internal suspend fun failNextCoverUpload(failure: BookCoverUploadResult.Failure) {
+    suspend fun failNextCoverUpload(failure: BookCoverUploadResult.Failure) {
         mutex.withLock { nextCoverFailure = failure }
     }
 

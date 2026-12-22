@@ -10,15 +10,19 @@ import ru.bookio.bookio.domain.repository.BookResult
 import ru.bookio.bookio.domain.repository.BookSort
 import ru.bookio.bookio.domain.repository.LoginParams
 import ru.bookio.bookio.domain.repository.ReviewResult
+import ru.bookio.bookio.domain.usecase.ListBookReviews
+import ru.bookio.bookio.domain.usecase.ListBooks
+import ru.bookio.bookio.domain.usecase.ListGenres
+import ru.bookio.bookio.fixtures.FakeAuthRepository
+import ru.bookio.bookio.fixtures.FakeCatalogFixture
 
 class FakeCatalogRatingSortTest {
     private val auth = FakeAuthRepository()
-    private val dependencies = FakeCatalogDependencies(auth)
-    private val catalog = dependencies.catalog
+    private val bookRepository = FakeCatalogFixture(auth).bookRepository
 
     @Test fun switchesModesUsingRawRatingAndUuidTieBreaks() = runBlocking {
         login()
-        val default = success(catalog.listBooks()).items
+        val default = success(ListBooks(bookRepository)()).items
         assertEquals(
             listOf(
                 "Капитанская дочка", "Золотой телёнок", "Двенадцать стульев",
@@ -31,13 +35,13 @@ class FakeCatalogRatingSortTest {
         assertTrue(unrated.all { it.averageRating == null && it.reviewCount == 0 })
         assertEquals(listOf(4.0, 4.0, 4.0), listOf(station, garden, lights).map { it.averageRating })
 
-        val descending = success(catalog.listBooks(BookListQuery(sort = BookSort.RATING_DESC))).items
-        val ascending = success(catalog.listBooks(BookListQuery(sort = BookSort.RATING_ASC))).items
+        val descending = success(ListBooks(bookRepository)(BookListQuery(sort = BookSort.RATING_DESC))).items
+        val ascending = success(ListBooks(bookRepository)(BookListQuery(sort = BookSort.RATING_ASC))).items
         assertEquals(listOf(lights, garden, station) + unrated, descending)
         assertEquals(listOf(garden, station, lights) + unrated, ascending)
-        assertEquals(default, success(catalog.listBooks(BookListQuery(sort = BookSort.DEFAULT))).items)
+        assertEquals(default, success(ListBooks(bookRepository)(BookListQuery(sort = BookSort.DEFAULT))).items)
 
-        val reviews = dependencies.reviews.listBookReviews(lights.id, limit = 100) as ReviewResult.Success
+        val reviews = ListBookReviews(bookRepository)(lights.id, limit = 100) as ReviewResult.Success
         assertEquals(25, lights.reviewCount)
         assertEquals(lights.reviewCount, reviews.value.total)
         assertEquals(101, reviews.value.items.sumOf { it.rating })
@@ -45,16 +49,16 @@ class FakeCatalogRatingSortTest {
 
     @Test fun combinesSearchAndGenreFiltersBeforeSortingAndPaging() = runBlocking {
         login()
-        val genres = success(catalog.listGenres()).items.associate { it.name to it.id }
+        val genres = success(ListGenres(bookRepository)()).items.associate { it.name to it.id }
         val query = BookListQuery(
             search = "  соколова ",
             genreIds = setOf(genres.getValue("Классика"), genres.getValue("Фантастика")),
             sort = BookSort.RATING_DESC,
             limit = 1,
         )
-        val first = success(catalog.listBooks(query))
-        val second = success(catalog.listBooks(query.copy(offset = 1)))
-        val ascendingFirst = success(catalog.listBooks(query.copy(sort = BookSort.RATING_ASC)))
+        val first = success(ListBooks(bookRepository)(query))
+        val second = success(ListBooks(bookRepository)(query.copy(offset = 1)))
+        val ascendingFirst = success(ListBooks(bookRepository)(query.copy(sort = BookSort.RATING_ASC)))
 
         assertEquals(listOf(2, 2, 2), listOf(first.total, second.total, ascendingFirst.total))
         assertEquals("Огни на берегу", first.items.single().title)

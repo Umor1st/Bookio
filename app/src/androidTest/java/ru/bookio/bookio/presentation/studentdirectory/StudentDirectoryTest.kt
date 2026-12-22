@@ -8,21 +8,25 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import ru.bookio.bookio.di.FakeStudentRepository
-import ru.bookio.bookio.di.StudentDirectoryDependencies
 import ru.bookio.bookio.domain.model.AccountStatus
 import ru.bookio.bookio.domain.repository.StudentError
 import ru.bookio.bookio.domain.repository.StudentResult
+import ru.bookio.bookio.domain.usecase.GetStudent
+import ru.bookio.bookio.domain.usecase.ListStudents
+import ru.bookio.bookio.domain.usecase.UpdateStudent
+import ru.bookio.bookio.fixtures.FakeStudentRepository
+import kotlin.time.Duration.Companion.milliseconds
 
 @RunWith(AndroidJUnit4::class)
 class StudentDirectoryTest {
     private val repository = FakeStudentRepository()
-    private val dependencies = StudentDirectoryDependencies(repository)
     private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(8_000) { while (!condition()) delay(20) }
+    private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(8_000.milliseconds) { while (!condition()) delay(
+        20.milliseconds
+    ) }
     private suspend fun createVm(): StudentDirectoryViewModel {
         lateinit var vm: StudentDirectoryViewModel
-        onMain { vm = StudentDirectoryViewModel(dependencies.listStudents, dependencies.getStudent, dependencies.updateStudent) }
+        onMain { vm = StudentDirectoryViewModel(ListStudents(repository), GetStudent(repository), UpdateStudent(repository)) }
         waitUntil { !vm.state.value.loading && vm.state.value.pendingCount != null }
         return vm
     }
@@ -48,7 +52,7 @@ class StudentDirectoryTest {
         assertEquals(DirectoryPage.EDIT, vm.state.value.page)
         onMain { vm.accept(StudentDirectoryIntent.Save) }
         waitUntil { vm.state.value.page == DirectoryPage.DETAIL && !vm.state.value.busy }
-        val saved = (dependencies.getStudent(student.id) as StudentResult.Success).value
+        val saved = (GetStudent(repository)(student.id) as StudentResult.Success).value
         assertEquals(10, saved.grade)
         assertEquals("Б", saved.classLetter)
         assertNull(saved.middleName)
