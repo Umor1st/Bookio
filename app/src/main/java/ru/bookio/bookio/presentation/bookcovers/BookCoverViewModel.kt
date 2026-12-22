@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.bookcovers
 
+import ru.bookio.bookio.R
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -18,7 +20,7 @@ import ru.bookio.bookio.domain.model.BookDetail
 import ru.bookio.bookio.domain.repository.BookError
 import ru.bookio.bookio.domain.repository.BookResult
 
-data class BookCoverState(val selected: Boolean = false, val busy: Boolean = false, val error: String? = null, val refreshRequired: Boolean = false)
+data class BookCoverState(val selected: Boolean = false, val busy: Boolean = false, val error: Int? = null, val refreshRequired: Boolean = false)
 sealed interface BookCoverIntent {
     data class Select(val image: SelectedBookCover) : BookCoverIntent
     data class Upload(val bookId: UUID) : BookCoverIntent
@@ -48,15 +50,15 @@ class BookCoverViewModel(private val upload: UploadBookCover, private val getBoo
                         BookCoverUploadResult.Success -> { selectedImage = null; mutableState.update { it.copy(refreshRequired = true) } }
                         else -> {
                             val error = when (result) {
-                                BookCoverUploadResult.PreparationFailed -> "Не удалось обработать изображение. Выберите другой файл."
-                                BookCoverUploadResult.NetworkFailure -> "Нет связи с сервером. Повторите попытку."
+                                BookCoverUploadResult.PreparationFailed -> R.string.ui_ne_udalos_obrabotat_izobrazhenie_vyberite_drugoy_fayl
+                                BookCoverUploadResult.NetworkFailure -> R.string.ui_net_svyazi_s_serverom_povtorite_popytku
                                 is BookCoverUploadResult.ServerRejected -> when (result.error) {
-                                    BookCoverServerError.InvalidSession -> "Сессия завершена. Войдите снова."
-                                    BookCoverServerError.InvalidImage, BookCoverServerError.UnsupportedMediaType -> "Формат изображения не поддерживается."
-                                    BookCoverServerError.PayloadTooLarge -> "Изображение слишком большое."
-                                    else -> "Не удалось загрузить обложку. Попробуйте ещё раз."
+                                    BookCoverServerError.InvalidSession -> R.string.ui_sessiya_zavershena_voydite_snova
+                                    BookCoverServerError.InvalidImage, BookCoverServerError.UnsupportedMediaType -> R.string.ui_format_izobrazheniya_ne_podderzhivaetsya
+                                    BookCoverServerError.PayloadTooLarge -> R.string.ui_izobrazhenie_slishkom_bolshoe
+                                    else -> R.string.ui_ne_udalos_zagruzit_oblozhku_poprobuyte_eschyo_raz
                                 }
-                                else -> "Не удалось загрузить обложку."
+                                else -> R.string.ui_ne_udalos_zagruzit_oblozhku_2
                             }
                             mutableState.update { it.copy(busy = false, error = error) }
                             if (result is BookCoverUploadResult.ServerRejected && result.error == BookCoverServerError.InvalidSession) channel.send(BookCoverEffect.SignInRequired)
@@ -66,7 +68,7 @@ class BookCoverViewModel(private val upload: UploadBookCover, private val getBoo
                     when (val result = getBook(intent.bookId)) {
                         is BookResult.Success -> { mutableState.value = BookCoverState(); channel.send(BookCoverEffect.Saved(result.value)) }
                         is BookResult.Failure -> {
-                            mutableState.update { it.copy(busy = false, refreshRequired = true, error = "Обложка загружена, но не удалось обновить карточку книги. Повторите обновление.") }
+                            mutableState.update { it.copy(busy = false, refreshRequired = true, error = R.string.ui_oblozhka_zagruzhena_no_ne_udalos_obnovit_kartochku_knig) }
                             if (result.error == BookError.InvalidSession) channel.send(BookCoverEffect.SignInRequired)
                         }
                     }

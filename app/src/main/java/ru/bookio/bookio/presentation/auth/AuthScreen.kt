@@ -14,9 +14,11 @@ import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -42,8 +44,8 @@ import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
 import ru.bookio.bookio.presentation.accountdeletion.AccountDeletionContent
 
 @Composable
-fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, activeContent: @Composable ((AuthSession, () -> Unit) -> Unit)? = null, onStudents: (() -> Unit)? = null, onReservations: (() -> Unit)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, profileState: MutableState<Boolean>? = null, onProfileBack: (() -> Unit)? = null, onCatalog: (() -> Unit)? = null) {
-    val state by viewModel.state.collectAsState()
+fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, activeContent: @Composable ((AuthSession, () -> Unit) -> Unit)? = null, onStudents: (() -> Unit)? = null, onReservations: (() -> Unit)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, profileState: MutableState<Boolean>? = null, onProfileBack: (() -> Unit)? = null, onCatalog: (() -> Unit)? = null, profileAsDestination: Boolean = false) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val localProfileState = remember { mutableStateOf(false) }
     var showingProfile by (profileState ?: localProfileState)
     LaunchedEffect(state.page) { if (state.page in setOf(AuthPage.LOGIN, AuthPage.REGISTER, AuthPage.WAITING, AuthPage.REJECTED)) showingProfile = false }
@@ -51,7 +53,7 @@ fun AuthRoute(viewModel: AuthViewModel, onAuthenticated: (AuthSession) -> Unit, 
         viewModel.effects.collect { if (it is AuthEffect.Authenticated) onAuthenticated(it.session) }
     }
     val session = state.session
-    if (state.page == AuthPage.ACTIVE && session != null && activeContent != null && !showingProfile) {
+    if (state.page == AuthPage.ACTIVE && session != null && activeContent != null && (!showingProfile || profileAsDestination)) {
         activeContent(session) { showingProfile = true }
     } else {
         if (state.page == AuthPage.ACTIVE && showingProfile) {
@@ -88,91 +90,91 @@ fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(painter = painterResource(R.drawable.bookio_logo), contentDescription = null, modifier = Modifier.size(58.dp))
                         Spacer(Modifier.width(14.dp))
-                        Text("Bookio", color = c.text, fontSize = BookioTextSize.brand, fontWeight = BookioFontWeight.bold)
+                        Text(stringResource(R.string.app_name), color = c.text, fontSize = BookioTextSize.brand, fontWeight = BookioFontWeight.bold)
                     }
                     Spacer(Modifier.height(72.dp))
-                    Text("Добро пожаловать\nв Bookio", color = c.text, fontSize = BookioTextSize.screenTitle, lineHeight = BookioTextSize.headingLineHeight, fontWeight = BookioFontWeight.bold)
-                    Text("Ваша библиотека всегда рядом", color = c.muted, fontSize = BookioTextSize.helper)
-                    Text("Демо-версия", color = c.link, fontSize = BookioTextSize.helper)
+                    Text(stringResource(R.string.auth_welcome), color = c.text, fontSize = BookioTextSize.screenTitle, lineHeight = BookioTextSize.headingLineHeight, fontWeight = BookioFontWeight.bold)
+                    Text(stringResource(R.string.auth_tagline), color = c.muted, fontSize = BookioTextSize.helper)
+                    Text(stringResource(R.string.auth_demo), color = c.link, fontSize = BookioTextSize.helper)
                     Spacer(Modifier.height(48.dp))
                 } else {
                     Spacer(Modifier.height(24.dp))
                     Text("←", Modifier.clickable(enabled = !state.busy) { onIntent(AuthIntent.OpenLogin) }, color = c.link, fontSize = BookioTextSize.screenTitle)
                     Spacer(Modifier.height(20.dp))
-                    Text("Создание аккаунта", color = c.text, fontSize = BookioTextSize.screenTitle, fontWeight = BookioFontWeight.bold)
-                    Text("Зарегистрируйтесь, чтобы бронировать книги", color = c.muted, fontSize = BookioTextSize.helper)
-                    Text("Демо-версия", color = c.link, fontSize = BookioTextSize.helper)
+                    Text(stringResource(R.string.ui_sozdanie_akkaunta), color = c.text, fontSize = BookioTextSize.screenTitle, fontWeight = BookioFontWeight.bold)
+                    Text(stringResource(R.string.ui_zaregistriruytes_chtoby_bronirovat_knigi), color = c.muted, fontSize = BookioTextSize.helper)
+                    Text(stringResource(R.string.auth_demo), color = c.link, fontSize = BookioTextSize.helper)
                     Spacer(Modifier.height(12.dp))
-                    Text("Можно указать вымышленные фамилию и имя, а также отчество по желанию. Класс используется как условная группа. Пожалуйста, не вводите данные других людей.", color = c.muted, fontSize = BookioTextSize.helper)
+                    Text(stringResource(R.string.ui_mozhno_ukazat_vymyshlennye_familiyu_i_imya_a_takzhe_otc), color = c.muted, fontSize = BookioTextSize.helper)
                     Spacer(Modifier.height(12.dp))
-                    AuthInput(state.lastName, "Фамилия", AuthField.LAST_NAME, state.busy, c, onIntent, error = state.visibleError(AuthField.LAST_NAME))
-                    AuthInput(state.firstName, "Имя", AuthField.FIRST_NAME, state.busy, c, onIntent, error = state.visibleError(AuthField.FIRST_NAME))
-                    AuthInput(state.middleName, "Отчество (необязательно)", AuthField.MIDDLE_NAME, state.busy, c, onIntent, error = state.visibleError(AuthField.MIDDLE_NAME))
-                    AuthInput(state.schoolClass, "Класс (например, 8А)", AuthField.SCHOOL_CLASS, state.busy, c, onIntent, error = state.visibleError(AuthField.SCHOOL_CLASS))
+                    AuthInput(state.lastName, stringResource(R.string.ui_familiya), AuthField.LAST_NAME, state.busy, c, onIntent, error = state.visibleError(AuthField.LAST_NAME))
+                    AuthInput(state.firstName, stringResource(R.string.ui_imya), AuthField.FIRST_NAME, state.busy, c, onIntent, error = state.visibleError(AuthField.FIRST_NAME))
+                    AuthInput(state.middleName, stringResource(R.string.ui_otchestvo_neobyazatelno), AuthField.MIDDLE_NAME, state.busy, c, onIntent, error = state.visibleError(AuthField.MIDDLE_NAME))
+                    AuthInput(state.schoolClass, stringResource(R.string.ui_klass_naprimer_8a), AuthField.SCHOOL_CLASS, state.busy, c, onIntent, error = state.visibleError(AuthField.SCHOOL_CLASS))
                 }
-                AuthInput(state.login, "Логин", AuthField.LOGIN, state.busy, c, onIntent, error = state.visibleError(AuthField.LOGIN))
-                AuthInput(state.password, "Пароль", AuthField.PASSWORD, state.busy, c, onIntent, true, state.visibleError(AuthField.PASSWORD))
-                if (state.page == AuthPage.REGISTER) AuthInput(state.repeatPassword, "Повторите пароль", AuthField.REPEAT_PASSWORD, state.busy, c, onIntent, true, state.visibleError(AuthField.REPEAT_PASSWORD))
+                AuthInput(state.login, stringResource(R.string.ui_login), AuthField.LOGIN, state.busy, c, onIntent, error = state.visibleError(AuthField.LOGIN))
+                AuthInput(state.password, stringResource(R.string.ui_parol), AuthField.PASSWORD, state.busy, c, onIntent, true, state.visibleError(AuthField.PASSWORD))
+                if (state.page == AuthPage.REGISTER) AuthInput(state.repeatPassword, stringResource(R.string.ui_povtorite_parol), AuthField.REPEAT_PASSWORD, state.busy, c, onIntent, true, state.visibleError(AuthField.REPEAT_PASSWORD))
                 if (state.page == AuthPage.REGISTER) {
                     ConsentRow(state.acceptedTerms, !state.busy, c, { onIntent(AuthIntent.SetTerms(it)) },
-                        "Я принимаю ", "Пользовательское соглашение", " и подтверждаю, что мне исполнилось 18 лет.",
+                        stringResource(R.string.ui_ya_prinimayu), stringResource(R.string.ui_polzovatelskoe_soglashenie), stringResource(R.string.ui_i_podtverzhdayu_chto_mne_ispolnilos_18_let),
                         LegalDocument.TERMS, onIntent)
                     ConsentRow(state.acceptedDataProcessing, !state.busy, c, { onIntent(AuthIntent.SetDataProcessing(it)) },
-                        "Я даю ", "согласие на обработку персональных данных", ".",
+                        stringResource(R.string.ui_ya_dayu), stringResource(R.string.ui_soglasie_na_obrabotku_personalnyh_dannyh), ".",
                         LegalDocument.CONSENT, onIntent)
-                    TextButton(onClick = { onIntent(AuthIntent.OpenDocument(LegalDocument.PRIVACY)) }, enabled = !state.busy) { Text("Политика обработки персональных данных", color = c.link, fontSize = BookioTextSize.helper) }
+                    TextButton(onClick = { onIntent(AuthIntent.OpenDocument(LegalDocument.PRIVACY)) }, enabled = !state.busy) { Text(stringResource(R.string.ui_politika_obrabotki_personalnyh_dannyh), color = c.link, fontSize = BookioTextSize.helper) }
                 }
                 Spacer(Modifier.height(16.dp))
-                AuthButton(if (state.busy) { if (state.page == AuthPage.LOGIN) "Входим…" else "Регистрируем…" } else if (state.page == AuthPage.LOGIN) "Войти" else "Создать аккаунт", state.canSubmit(), c) { onIntent(AuthIntent.Submit) }
+                AuthButton(if (state.busy) { if (state.page == AuthPage.LOGIN) stringResource(R.string.ui_vhodim) else stringResource(R.string.ui_registriruem) } else if (state.page == AuthPage.LOGIN) stringResource(R.string.ui_voyti) else stringResource(R.string.ui_sozdat_akkaunt), state.canSubmit(), c) { onIntent(AuthIntent.Submit) }
                 Spacer(Modifier.height(18.dp))
                 TextButton(onClick = { onIntent(if (state.page == AuthPage.LOGIN) AuthIntent.OpenRegistration else AuthIntent.OpenLogin) }, enabled = !state.busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(if (state.page == AuthPage.LOGIN) "Нет аккаунта? Зарегистрироваться" else "Уже есть аккаунт? Войти", color = c.link, fontSize = BookioTextSize.bodySmall)
+                    Text(if (state.page == AuthPage.LOGIN) stringResource(R.string.ui_net_akkaunta_zaregistrirovatsya) else stringResource(R.string.ui_uzhe_est_akkaunt_voyti), color = c.link, fontSize = BookioTextSize.bodySmall)
                 }
             }
             AuthPage.LOADING -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Bookio", color = c.text, fontSize = BookioTextSize.screenTitle, fontWeight = BookioFontWeight.bold)
-                Spacer(Modifier.height(20.dp)); Text("Проверяем учётную запись…", color = c.muted)
+                Text(stringResource(R.string.app_name), color = c.text, fontSize = BookioTextSize.screenTitle, fontWeight = BookioFontWeight.bold)
+                Spacer(Modifier.height(20.dp)); Text(stringResource(R.string.ui_proveryaem_uchyotnuyu_zapis), color = c.muted)
                 Spacer(Modifier.height(32.dp)); CircularProgressIndicator(Modifier.size(20.dp), color = c.primary, strokeWidth = 2.dp)
             }
             AuthPage.WAITING -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                Spacer(Modifier.height(40.dp)); Text("Bookio", color = c.text, fontSize = BookioTextSize.toolbarTitle, fontWeight = BookioFontWeight.bold)
+                Spacer(Modifier.height(40.dp)); Text(stringResource(R.string.app_name), color = c.text, fontSize = BookioTextSize.toolbarTitle, fontWeight = BookioFontWeight.bold)
                 Spacer(Modifier.height(52.dp))
                 Surface(color = c.surface, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(26.dp)) {
                         Text("◷", color = c.link, fontSize = BookioTextSize.statusIcon, modifier = Modifier.align(Alignment.CenterHorizontally))
-                        Spacer(Modifier.height(40.dp)); Text("Заявка отправлена", color = c.text, fontSize = BookioTextSize.cardTitle, fontWeight = BookioFontWeight.bold)
-                        Spacer(Modifier.height(16.dp)); Text("Ожидайте подтверждения библиотекаря", color = c.text, fontWeight = BookioFontWeight.medium)
-                        Spacer(Modifier.height(20.dp)); Text("После одобрения учётной записи вы сможете пользоваться библиотекой.", color = c.muted)
-                        Spacer(Modifier.height(40.dp)); Text("Если ожидание затянулось, обратитесь к библиотекарю.", color = c.muted)
+                        Spacer(Modifier.height(40.dp)); Text(stringResource(R.string.ui_zayavka_otpravlena), color = c.text, fontSize = BookioTextSize.cardTitle, fontWeight = BookioFontWeight.bold)
+                        Spacer(Modifier.height(16.dp)); Text(stringResource(R.string.ui_ozhidayte_podtverzhdeniya_bibliotekarya), color = c.text, fontWeight = BookioFontWeight.medium)
+                        Spacer(Modifier.height(20.dp)); Text(stringResource(R.string.ui_posle_odobreniya_uchyotnoy_zapisi_vy_smozhete_polzovats), color = c.muted)
+                        Spacer(Modifier.height(40.dp)); Text(stringResource(R.string.ui_esli_ozhidanie_zatyanulos_obratites_k_bibliotekaryu), color = c.muted)
                     }
                 }
-                Spacer(Modifier.height(36.dp)); AuthButton("Проверить статус", !state.busy, c) { onIntent(AuthIntent.Restore) }
-                TextButton(onClick = { onIntent(AuthIntent.OpenDeleteAccount) }, enabled = !state.busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Удалить аккаунт", color = BookioColors.error) }
-                TextButton(onClick = { onIntent(AuthIntent.Logout) }, enabled = !state.busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Выйти из аккаунта", color = c.link) }
+                Spacer(Modifier.height(36.dp)); AuthButton(stringResource(R.string.ui_proverit_status), !state.busy, c) { onIntent(AuthIntent.Restore) }
+                TextButton(onClick = { onIntent(AuthIntent.OpenDeleteAccount) }, enabled = !state.busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.ui_udalit_akkaunt_2), color = BookioColors.error) }
+                TextButton(onClick = { onIntent(AuthIntent.Logout) }, enabled = !state.busy, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.ui_vyyti_iz_akkaunta), color = c.link) }
             }
             AuthPage.REJECTED, AuthPage.RETRY -> Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Spacer(Modifier.height(34.dp)); Text(if (state.page == AuthPage.REJECTED) "Регистрация" else "Вход", color = c.text, fontSize = BookioTextSize.sectionTitle, fontWeight = BookioFontWeight.bold)
-                Spacer(Modifier.height(40.dp)); Text(if (state.page == AuthPage.REJECTED) "Регистрация отклонена" else "Не удалось проверить сессию", color = c.text, fontWeight = BookioFontWeight.bold)
+                Spacer(Modifier.height(34.dp)); Text(if (state.page == AuthPage.REJECTED) stringResource(R.string.ui_registratsiya) else stringResource(R.string.ui_vhod), color = c.text, fontSize = BookioTextSize.sectionTitle, fontWeight = BookioFontWeight.bold)
+                Spacer(Modifier.height(40.dp)); Text(if (state.page == AuthPage.REJECTED) stringResource(R.string.ui_registratsiya_otklonena) else stringResource(R.string.ui_ne_udalos_proverit_sessiyu), color = c.text, fontWeight = BookioFontWeight.bold)
                 Spacer(Modifier.height(20.dp))
                 Surface(color = c.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text(if (state.page == AuthPage.REJECTED) "Доступ пока недоступен\n\nИсправьте данные и отправьте заявку повторно или обратитесь к библиотекарю." else "Нет связи с сервером\n\nПроверьте подключение к интернету и повторите проверку.", Modifier.padding(18.dp), color = c.text)
+                    Text(if (state.page == AuthPage.REJECTED) stringResource(R.string.ui_dostup_poka_nedostupen_n_nispravte_dannye_i_otpravte_za) else stringResource(R.string.ui_net_svyazi_s_serverom_n_nproverte_podklyuchenie_k_inter), Modifier.padding(18.dp), color = c.text)
                 }
                 Spacer(Modifier.weight(1f))
-                AuthButton(if (state.page == AuthPage.REJECTED) "Зарегистрироваться снова" else "Повторить", !state.busy, c) { onIntent(if (state.page == AuthPage.REJECTED) AuthIntent.OpenRegistration else AuthIntent.Restore) }
-                if (state.page == AuthPage.REJECTED) TextButton(onClick = { onIntent(AuthIntent.OpenDeleteAccount) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Удалить аккаунт", color = BookioColors.error) }
-                TextButton(onClick = { onIntent(AuthIntent.Logout) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Выйти из аккаунта", color = c.link) }
+                AuthButton(if (state.page == AuthPage.REJECTED) stringResource(R.string.ui_zaregistrirovatsya_snova) else stringResource(R.string.ui_povtorit), !state.busy, c) { onIntent(if (state.page == AuthPage.REJECTED) AuthIntent.OpenRegistration else AuthIntent.Restore) }
+                if (state.page == AuthPage.REJECTED) TextButton(onClick = { onIntent(AuthIntent.OpenDeleteAccount) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_udalit_akkaunt_2), color = BookioColors.error) }
+                TextButton(onClick = { onIntent(AuthIntent.Logout) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_vyyti_iz_akkaunta), color = c.link) }
                 Spacer(Modifier.height(50.dp))
             }
             AuthPage.ACTIVE -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Вход выполнен", color = c.text, fontSize = BookioTextSize.title, fontWeight = BookioFontWeight.bold)
+                Text(stringResource(R.string.ui_vhod_vypolnen), color = c.text, fontSize = BookioTextSize.title, fontWeight = BookioFontWeight.bold)
                 Spacer(Modifier.height(12.dp))
-                Text(if (state.session?.user?.role == ru.bookio.bookio.domain.model.UserRole.LIBRARIAN) "Библиотекарь" else "Ученик", color = c.muted)
+                Text(if (state.session?.user?.role == ru.bookio.bookio.domain.model.UserRole.LIBRARIAN) stringResource(R.string.ui_bibliotekar) else stringResource(R.string.ui_uchenik), color = c.muted)
                 Spacer(Modifier.height(12.dp))
-                Text("Основной раздел приложения пока разрабатывается.", color = c.muted)
+                Text(stringResource(R.string.ui_osnovnoy_razdel_prilozheniya_poka_razrabatyvaetsya), color = c.muted)
                 Spacer(Modifier.height(24.dp))
-                AuthButton("Правовая информация", !state.busy, c) { onIntent(AuthIntent.OpenLegal) }
-                TextButton(onClick = { onIntent(AuthIntent.OpenDeleteAccount) }, enabled = !state.busy) { Text("Удалить аккаунт", color = BookioColors.error) }
-                AuthButton("Выйти из аккаунта", !state.busy, c) { onIntent(AuthIntent.Logout) }
+                AuthButton(stringResource(R.string.ui_pravovaya_informatsiya), !state.busy, c) { onIntent(AuthIntent.OpenLegal) }
+                TextButton(onClick = { onIntent(AuthIntent.OpenDeleteAccount) }, enabled = !state.busy) { Text(stringResource(R.string.ui_udalit_akkaunt_2), color = BookioColors.error) }
+                AuthButton(stringResource(R.string.ui_vyyti_iz_akkaunta), !state.busy, c) { onIntent(AuthIntent.Logout) }
             }
             AuthPage.LEGAL, AuthPage.DOCUMENT, AuthPage.DELETE_ACCOUNT -> Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
@@ -180,24 +182,24 @@ fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {
                 Spacer(Modifier.height(24.dp))
                 Text("‹", Modifier.clickable { onIntent(AuthIntent.Back) }.padding(end = 20.dp, bottom = 16.dp), color = c.link, fontSize = BookioTextSize.brand)
                 val title = when (state.page) {
-                    AuthPage.LEGAL -> "Правовая информация"
-                    AuthPage.DOCUMENT -> state.document?.title.orEmpty()
-                    else -> "Удаление аккаунта"
+                    AuthPage.LEGAL -> stringResource(R.string.ui_pravovaya_informatsiya)
+                    AuthPage.DOCUMENT -> state.document?.title?.let { stringResource(it) }.orEmpty()
+                    else -> stringResource(R.string.ui_udalenie_akkaunta)
                 }
                 Text(title, color = c.text, fontSize = BookioTextSize.title, fontWeight = BookioFontWeight.bold)
                 Spacer(Modifier.height(24.dp))
                 when (state.page) {
                     AuthPage.LEGAL -> {
-                        Text("Документы Bookio", color = c.muted, fontSize = BookioTextSize.bodySmall)
+                        Text(stringResource(R.string.ui_dokumenty_bookio), color = c.muted, fontSize = BookioTextSize.bodySmall)
                         Spacer(Modifier.height(20.dp))
                         LegalDocument.entries.forEach { document ->
                             Surface(color = c.surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable { onIntent(AuthIntent.OpenDocument(document)) }) {
                                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(document.title, color = c.text, modifier = Modifier.weight(1f)); Text("›", color = c.link)
+                                    Text(stringResource(document.title), color = c.text, modifier = Modifier.weight(1f)); Text("›", color = c.link)
                                 }
                             }
                         }
-                        Spacer(Modifier.height(24.dp)); Text("Для обращений: pustobaev.k.a@edu.mirea.ru", color = c.muted, fontSize = BookioTextSize.helper)
+                        Spacer(Modifier.height(24.dp)); Text(stringResource(R.string.ui_dlya_obrascheniy_pustobaev_k_a_edu_mirea_ru), color = c.muted, fontSize = BookioTextSize.helper)
                     }
                     AuthPage.DOCUMENT -> {
                         Surface(color = c.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -216,18 +218,18 @@ fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {
                                 Text(text, color = c.text)
                             }
                         }
-                        Spacer(Modifier.height(24.dp)); Text("Прокрутите, чтобы прочитать документ целиком", color = c.muted, fontSize = BookioTextSize.helper)
+                        Spacer(Modifier.height(24.dp)); Text(stringResource(R.string.ui_prokrutite_chtoby_prochitat_dokument_tselikom), color = c.muted, fontSize = BookioTextSize.helper)
                     }
                     AuthPage.DELETE_ACCOUNT -> {
-                        AccountDeletionContent(password = state.deletionPassword, onPasswordChange = { onIntent(AuthIntent.ChangeDeletionPassword(it)) }, onDelete = { onIntent(AuthIntent.ConfirmDeletion) }, onCancel = { onIntent(AuthIntent.Back) }, available = true, busy = state.busy, error = state.deletionError, outcomeUnknown = state.deletionOutcomeUnknown, onVerify = { onIntent(AuthIntent.VerifyDeletion) })
+                        AccountDeletionContent(password = state.deletionPassword, onPasswordChange = { onIntent(AuthIntent.ChangeDeletionPassword(it)) }, onDelete = { onIntent(AuthIntent.ConfirmDeletion) }, onCancel = { onIntent(AuthIntent.Back) }, available = true, busy = state.busy, error = state.deletionError?.let { stringResource(it) }, outcomeUnknown = state.deletionOutcomeUnknown, onVerify = { onIntent(AuthIntent.VerifyDeletion) })
                     }
                     else -> Unit
                 }
             }
         }
-        if (state.confirmingDeletion) AlertDialog(onDismissRequest = { onIntent(AuthIntent.DismissDeletionConfirmation) }, title = { Text("Удалить аккаунт?") }, text = { Text("Профиль, сессии, избранное и отзывы будут удалены. В закрытой истории библиотекаря временно останутся записи о бронированиях с техническим идентификатором аккаунта. Срок хранения указан в политике обработки персональных данных.") }, confirmButton = { TextButton(onClick = { onIntent(AuthIntent.DeleteAccount) }, enabled = !state.busy) { Text(if (state.busy) "Удаляем…" else "Удалить", color = BookioColors.error) } }, dismissButton = { TextButton(onClick = { onIntent(AuthIntent.DismissDeletionConfirmation) }, enabled = !state.busy) { Text("Отмена") } })
-        state.notice?.let { message -> AlertDialog(onDismissRequest = { onIntent(AuthIntent.DismissNotice) }, text = { Text(message) }, confirmButton = { TextButton(onClick = { onIntent(AuthIntent.DismissNotice) }) { Text("Понятно") } }) }
-        state.error?.let { message -> AlertDialog(onDismissRequest = { onIntent(AuthIntent.DismissError) }, title = { Text("Не удалось выполнить действие") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { onIntent(AuthIntent.DismissError) }) { Text("Понятно") } }) }
+        if (state.confirmingDeletion) AlertDialog(onDismissRequest = { onIntent(AuthIntent.DismissDeletionConfirmation) }, title = { Text(stringResource(R.string.ui_udalit_akkaunt)) }, text = { Text(stringResource(R.string.ui_profil_sessii_izbrannoe_i_otzyvy_budut_udaleny_v_zakryt_2)) }, confirmButton = { TextButton(onClick = { onIntent(AuthIntent.DeleteAccount) }, enabled = !state.busy) { Text(if (state.busy) stringResource(R.string.ui_udalyaem) else stringResource(R.string.ui_udalit), color = BookioColors.error) } }, dismissButton = { TextButton(onClick = { onIntent(AuthIntent.DismissDeletionConfirmation) }, enabled = !state.busy) { Text(stringResource(R.string.ui_otmena)) } })
+        state.notice?.let { message -> AlertDialog(onDismissRequest = { onIntent(AuthIntent.DismissNotice) }, text = { Text(stringResource(message)) }, confirmButton = { TextButton(onClick = { onIntent(AuthIntent.DismissNotice) }) { Text(stringResource(R.string.ui_ponyatno)) } }) }
+        state.error?.let { message -> AlertDialog(onDismissRequest = { onIntent(AuthIntent.DismissError) }, title = { Text(stringResource(R.string.ui_ne_udalos_vypolnit_deystvie)) }, text = { Text(stringResource(message)) }, confirmButton = { TextButton(onClick = { onIntent(AuthIntent.DismissError) }) { Text(stringResource(R.string.ui_ponyatno)) } }) }
     }
 }
 
@@ -256,16 +258,16 @@ fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {
     }
 }
 
-private fun AuthState.visibleError(field: AuthField): String? = if (field in touched) fieldError(field) else null
+private fun AuthState.visibleError(field: AuthField): Int? = if (field in touched) fieldError(field) else null
 
-@Composable private fun AuthInput(value: String, label: String, field: AuthField, busy: Boolean, c: AuthColors, onIntent: (AuthIntent) -> Unit, password: Boolean = false, error: String? = null) {
+@Composable private fun AuthInput(value: String, label: String, field: AuthField, busy: Boolean, c: AuthColors, onIntent: (AuthIntent) -> Unit, password: Boolean = false, error: Int? = null) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val floating = focused || value.isNotEmpty()
     val inputSurface = c.fieldSurface
     OutlinedTextField(value = value, onValueChange = { onIntent(AuthIntent.Change(field, it)) }, enabled = !busy,
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), singleLine = true, isError = error != null,
-        supportingText = error?.let { { Text(it, color = BookioColors.error) } },
+        supportingText = error?.let { { Text(stringResource(it), color = BookioColors.error) } },
         label = { BookioFloatingLabel(label, floating, inputSurface) },
         interactionSource = interactionSource,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,

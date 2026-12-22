@@ -10,15 +10,15 @@ data class CatalogBrowseState(
     val books: List<BookSummary>, val genres: List<Genre>, val search: String,
     val author: String, val publisher: String, val year: String, val selectedGenres: Set<UUID>,
     val filtersOpen: Boolean, val loading: Boolean, val loadingMore: Boolean,
-    val hasMore: Boolean, val error: String?, val sort: BookSort = BookSort.DEFAULT, val genresLoading: Boolean = false, val genresError: Boolean = false,
+    val hasMore: Boolean, val error: Int?, val sort: BookSort = BookSort.DEFAULT, val genresLoading: Boolean = false, val genresError: Boolean = false,
 )
-data class BookDetailsState(val open: Boolean, val loading: Boolean, val error: String?, val book: BookDetail?, val favoriteBusy: Boolean = false, val favoriteError: String? = null)
+data class BookDetailsState(val open: Boolean, val loading: Boolean, val error: Int?, val book: BookDetail?, val favoriteBusy: Boolean = false, val favoriteError: Int? = null)
 data class StudentCatalogState(val browse: CatalogBrowseState, val details: BookDetailsState)
 data class LibrarianCatalogState(
     val browse: CatalogBrowseState, val details: BookDetailsState, val archived: Boolean,
     val form: BookForm?, val editingId: UUID?, val actionBusy: Boolean,
-    val actionError: String?, val archiveConfirmation: Boolean, val touchedFormFields: Set<BookFormField>,
-    val coverUri: String?, val coverFailure: String?, val coverRefreshRequired: Boolean, val savedBookPendingCover: BookDetail?,
+    val actionError: Int?, val archiveConfirmation: Boolean, val touchedFormFields: Set<BookFormField>,
+    val coverUri: String?, val coverFailure: Int?, val coverRefreshRequired: Boolean, val savedBookPendingCover: BookDetail?,
 )
 
 internal fun CatalogState.browseState() = CatalogBrowseState(books, genres, search, author, publisher, year, selectedGenres, filtersOpen, loading, loadingMore, hasMore, error, sort, genresLoading, genresError)

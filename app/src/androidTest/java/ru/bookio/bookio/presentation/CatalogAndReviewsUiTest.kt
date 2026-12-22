@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import ru.bookio.bookio.R
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -103,7 +104,7 @@ class CatalogAndReviewsUiTest : ScreenTestCase() {
             expect(actions, "Сбросить фильтры", CatalogIntent.Reset)
             show(initial.copy(loading = true))
             progress()
-            show(initial.copy(error = "Нет связи"))
+            show(initial.copy(error = R.string.ui_net_svyazi_s_serverom_povtorite_popytku))
             expect(actions, "Повторить", CatalogIntent.Retry)
             show(initial.copy(books = listOf(book.summary), hasMore = true))
             expect(actions, book.summary.title, CatalogIntent.OpenBook(book.summary.id))
@@ -127,7 +128,7 @@ class CatalogAndReviewsUiTest : ScreenTestCase() {
         step("Карточка книги открывает бронирование и позволяет добавить книгу в избранное") {
             show(initial.copy(detailOpen = true, detailLoading = true))
             progress()
-            show(initial.copy(detailOpen = true, detailError = "Книга недоступна"))
+            show(initial.copy(detailOpen = true, detailError = R.string.ui_kniga_nedostupna_obnovite_kartochku))
             expect(actions, "Повторить", CatalogIntent.RetryBook)
             show(initial.copy(detailOpen = true, detail = book))
             compose.onNodeWithContentDescription("Добавить в избранное").performClick()
@@ -172,7 +173,7 @@ class CatalogAndReviewsUiTest : ScreenTestCase() {
             show(saved.copy(actionBusy = true))
             progress()
             text("Книга сохранена").assertIsDisplayed()
-            show(saved.copy(coverFailure = "Нет связи"))
+            show(saved.copy(coverFailure = R.string.ui_net_svyazi_s_serverom_povtorite_popytku))
             expect(actions, "Повторить загрузку", CatalogIntent.RetryCover)
             expect(actions, "Продолжить без обложки", CatalogIntent.ContinueWithoutCover)
             show(saved.copy(coverRefreshRequired = true))
@@ -218,14 +219,14 @@ class CatalogAndReviewsUiTest : ScreenTestCase() {
             expect(actions, "В каталог", "catalog")
             show(FavoritesState(loading = true))
             progress()
-            show(FavoritesState(error = "Нет связи"))
+            show(FavoritesState(error = R.string.ui_net_svyazi_s_serverom_povtorite_popytku))
             expect(actions, "Повторить", FavoritesIntent.Load)
         }
         step("Из списка открываются книга и соседние разделы") {
             show(FavoritesState(books = listOf(book), hasMore = true))
             expect(actions, book.title, book.id)
             expect(actions, "Показать ещё", FavoritesIntent.LoadMore)
-            show(FavoritesState(books = listOf(book), error = "Нет связи"))
+            show(FavoritesState(books = listOf(book), error = R.string.ui_net_svyazi_s_serverom_povtorite_popytku))
             expect(actions, "Обновить список", FavoritesIntent.Load)
             expect(actions, "Каталог", "catalog")
             expect(actions, "Профиль", "profile")

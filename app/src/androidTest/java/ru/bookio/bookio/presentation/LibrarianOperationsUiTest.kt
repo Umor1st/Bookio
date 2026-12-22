@@ -2,6 +2,7 @@ package ru.bookio.bookio.presentation
 
 import androidx.compose.ui.test.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import ru.bookio.bookio.R
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.bookio.bookio.domain.model.*
@@ -112,7 +113,7 @@ class LibrarianOperationsUiTest : ScreenTestCase() {
             expect(actions, "‹  К списку учеников", "back")
             show(initial.copy(loading = true))
             progress()
-            show(initial.copy(error = "Нет связи"))
+            show(initial.copy(error = R.string.ui_net_svyazi_s_serverom_povtorite_popytku))
             expect(actions, "Повторить", StudentApprovalIntent.Retry)
         }
         step("Решение по регистрации и подтверждение отказа") {
@@ -126,7 +127,7 @@ class LibrarianOperationsUiTest : ScreenTestCase() {
             expect(actions, "Отклонить", StudentApprovalIntent.Reject)
             show(queue.copy(confirmation = student, busy = true))
             button("Выполняется…").assertIsNotEnabled()
-            show(queue.copy(message = "Решение принято"))
+            show(queue.copy(message = StudentApprovalMessage(R.string.ui_ne_udalos_zagruzit_dannye)))
             expect(actions, "Понятно", StudentApprovalIntent.DismissMessage)
         }
     }

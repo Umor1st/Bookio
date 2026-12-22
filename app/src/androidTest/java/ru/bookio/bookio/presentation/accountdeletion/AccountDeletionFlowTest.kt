@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.accountdeletion
 
+import ru.bookio.bookio.R
+
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
@@ -49,7 +51,7 @@ class AccountDeletionFlowTest {
         waitUntil { !vm.state.value.busy && vm.state.value.page == AuthPage.LOGIN }
         assertNull(fake.currentSession())
         assertEquals("", vm.state.value.deletionPassword)
-        assertEquals("Аккаунт удалён.", vm.state.value.notice)
+        assertEquals(R.string.ui_akkaunt_udalyon, vm.state.value.notice)
     }
     @Test fun activeReservationsKeepTheAccount() = runBlocking {
         val student = defaultFakeUsers().single { it.login == "student" }
@@ -57,7 +59,7 @@ class AccountDeletionFlowTest {
         val vm = createVm(fake)
         submit(vm, FakeAuthRepository.FAKE_PASSWORD)
         waitUntil { !vm.state.value.busy && vm.state.value.deletionError != null }
-        assertTrue(vm.state.value.deletionError!!.contains("бронирования"))
+        assertTrue(InstrumentationRegistry.getInstrumentation().targetContext.getString(vm.state.value.deletionError!!).contains("бронирования"))
         assertNotNull(fake.currentSession())
     }
 }

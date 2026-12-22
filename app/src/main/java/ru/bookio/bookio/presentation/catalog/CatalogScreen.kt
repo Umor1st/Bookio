@@ -8,6 +8,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
@@ -21,8 +22,8 @@ import ru.bookio.bookio.domain.repository.SelectedBookCover
 import ru.bookio.bookio.presentation.reviews.*
 import ru.bookio.bookio.presentation.reservations.IssuedBooksStatus
 
-@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null, onCloseBook: (() -> Unit)? = null, issuedBookIds: Set<UUID> = emptySet(), requestedBookIds: Set<UUID> = emptySet(), onCatalogTab: (() -> Unit)? = null, issuedBooksStatus: IssuedBooksStatus = IssuedBooksStatus.Ready, onRetryIssuedBooks: () -> Unit = {}) {
-    val state by viewModel.state.collectAsState()
+@Composable fun CatalogRoute(viewModel: CatalogViewModel, librarian: Boolean, onProfile: () -> Unit, onSignInRequired: () -> Unit, onStudents: (() -> Unit)? = null, onReserve: ((BookSummary) -> Unit)? = null, onReservations: (() -> Unit)? = null, selectedCover: ((Uri) -> SelectedBookCover)? = null, onRequests: (() -> Unit)? = null, onFavorites: (() -> Unit)? = null, reviewsViewModel: ReviewsViewModel? = null, onCloseBook: (() -> Unit)? = null, issuedBookIds: Set<UUID> = emptySet(), requestedBookIds: Set<UUID> = emptySet(), onCatalogTab: (() -> Unit)? = null, issuedBooksStatus: IssuedBooksStatus = IssuedBooksStatus.Ready, onRetryIssuedBooks: () -> Unit = {}, onOpenBook: ((UUID) -> Unit)? = null) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.accept(CatalogIntent.Retry) }
     LaunchedEffect(viewModel) { viewModel.effects.collect { if (it is CatalogEffect.SignInRequired) onSignInRequired() } }
     LaunchedEffect(reviewsViewModel) { reviewsViewModel?.effects?.collect { effect -> when (effect) {
@@ -32,16 +33,20 @@ import ru.bookio.bookio.presentation.reservations.IssuedBooksStatus
     } } }
     val reviews: @Composable (ru.bookio.bookio.domain.model.BookDetail) -> Unit = { book ->
         if (reviewsViewModel != null) {
-            val reviewState by reviewsViewModel.state.collectAsState()
+            val reviewState by reviewsViewModel.state.collectAsStateWithLifecycle()
             LaunchedEffect(book.summary.id) { reviewsViewModel.accept(ReviewsIntent.OpenBook(book.summary.id)) }
             ReviewsSection(book, if (reviewState.bookId == book.summary.id) reviewState else ReviewsState(loading = true), reviewsViewModel::accept, !librarian)
         }
     }
     if (librarian) LibrarianCatalogScreen(state.librarianState(), viewModel::accept, onProfile, onStudents, selectedCover, onRequests, reviews)
     else CatalogScreen(state.studentState(), { intent ->
-        val closingOpenBook = intent == CatalogIntent.CloseBook && viewModel.state.value.detailOpen
-        viewModel.accept(intent)
-        if (closingOpenBook) onCloseBook?.invoke()
+        if (intent is CatalogIntent.OpenBook && onOpenBook != null) {
+            onOpenBook(intent.id)
+        } else {
+            val closingOpenBook = intent == CatalogIntent.CloseBook && viewModel.state.value.detailOpen
+            viewModel.accept(intent)
+            if (closingOpenBook) onCloseBook?.invoke()
+        }
     }, onProfile, onReserve, onReservations, onFavorites, reviews, issuedBookIds, requestedBookIds, onCatalogTab, issuedBooksStatus, onRetryIssuedBooks)
 }
 

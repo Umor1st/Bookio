@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import ru.bookio.bookio.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
@@ -35,7 +37,7 @@ import ru.bookio.bookio.presentation.ui.theme.bookioCatalogColors
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (image != null) Image(image!!.asImageBitmap(), contentDescription = "Выбранная обложка", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (image != null) Image(image!!.asImageBitmap(), contentDescription = stringResource(R.string.a11y_selected_cover), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Text("+", color = bookioCatalogColors().accent)
     }
 }

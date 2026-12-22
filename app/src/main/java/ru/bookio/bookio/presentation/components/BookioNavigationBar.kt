@@ -15,7 +15,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import ru.bookio.bookio.R
 import ru.bookio.bookio.presentation.ui.theme.BookioColors
 import ru.bookio.bookio.presentation.ui.theme.BookioTextSize
 import ru.bookio.bookio.presentation.ui.theme.CatalogColors
@@ -23,10 +25,10 @@ import ru.bookio.bookio.presentation.ui.theme.CatalogColors
 @Composable internal fun BookioNavigationBar(c: CatalogColors, onCatalog: () -> Unit, onProfile: () -> Unit, librarian: Boolean, profileSelected: Boolean, onStudents: (() -> Unit)? = null, studentsSelected: Boolean = false, onReservations: (() -> Unit)? = null, reservationsSelected: Boolean = false, enabled: Boolean = true, onRequests: (() -> Unit)? = null, requestsSelected: Boolean = false, onFavorites: (() -> Unit)? = null, favoritesSelected: Boolean = false) {
     Surface(color = c.surface) {
         Row(Modifier.fillMaxWidth().height(78.dp).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            CatalogNavigationItem("Каталог", 0, selected = !profileSelected && !studentsSelected && !reservationsSelected && !requestsSelected && !favoritesSelected, available = enabled, c = c, modifier = Modifier.weight(1f), onClick = onCatalog)
-            CatalogNavigationItem(if (librarian) "Заявки" else "Избранное", if (librarian) 2 else 1, selected = if (librarian) requestsSelected else favoritesSelected, available = enabled && if (librarian) onRequests != null else onFavorites != null, c = c, modifier = Modifier.weight(1f), onClick = { if (librarian) onRequests?.invoke() else onFavorites?.invoke() })
-            CatalogNavigationItem(if (librarian) "Ученики" else "Брони", if (librarian) 4 else 2, selected = if (librarian) studentsSelected else reservationsSelected, available = enabled && if (librarian) onStudents != null else onReservations != null, c = c, modifier = Modifier.weight(1f), onClick = { if (librarian) onStudents?.invoke() else onReservations?.invoke() })
-            CatalogNavigationItem("Профиль", 3, selected = profileSelected, available = enabled, c = c, modifier = Modifier.weight(1f), onClick = onProfile)
+            CatalogNavigationItem(stringResource(R.string.nav_catalog), 0, selected = !profileSelected && !studentsSelected && !reservationsSelected && !requestsSelected && !favoritesSelected, available = enabled, c = c, modifier = Modifier.weight(1f), onClick = onCatalog)
+            CatalogNavigationItem(stringResource(if (librarian) R.string.nav_requests else R.string.nav_favorites), if (librarian) 2 else 1, selected = if (librarian) requestsSelected else favoritesSelected, available = enabled && if (librarian) onRequests != null else onFavorites != null, c = c, modifier = Modifier.weight(1f), onClick = { if (librarian) onRequests?.invoke() else onFavorites?.invoke() })
+            CatalogNavigationItem(stringResource(if (librarian) R.string.nav_students else R.string.nav_reservations), if (librarian) 4 else 2, selected = if (librarian) studentsSelected else reservationsSelected, available = enabled && if (librarian) onStudents != null else onReservations != null, c = c, modifier = Modifier.weight(1f), onClick = { if (librarian) onStudents?.invoke() else onReservations?.invoke() })
+            CatalogNavigationItem(stringResource(R.string.nav_profile), 3, selected = profileSelected, available = enabled, c = c, modifier = Modifier.weight(1f), onClick = onProfile)
         }
     }
 }

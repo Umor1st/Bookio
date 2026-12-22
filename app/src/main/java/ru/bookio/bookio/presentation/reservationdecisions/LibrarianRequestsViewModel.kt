@@ -1,5 +1,7 @@
 package ru.bookio.bookio.presentation.reservationdecisions
 
+import ru.bookio.bookio.R
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -19,7 +21,7 @@ data class LibrarianRequestsState(
     val selected: LibrarianReservation? = null, val page: RequestPage = RequestPage.LIST,
     val duration: LoanDuration = LoanDuration.DAYS_14, val reason: String = "",
     val loading: Boolean = false, val busy: Boolean = false, val hasMore: Boolean = false,
-    val error: ReservationError? = null, val refreshRequired: Boolean = false, val notice: String? = null,
+    val error: ReservationError? = null, val refreshRequired: Boolean = false, val notice: Int? = null,
 )
 sealed interface LibrarianRequestsIntent {
     data class Filter(val status: ReservationStatus?) : LibrarianRequestsIntent
@@ -89,7 +91,7 @@ class LibrarianRequestsViewModel(private val list: ListReservations, private val
                 is ReservationResult.Success -> mutableState.update { it.copy(selected = result.value, busy = false, page = RequestPage.DETAIL, error = null, refreshRequired = false) }
                 is ReservationResult.Failure -> {
                     val refresh = result.error in setOf(ReservationError.INVALID_RESERVATION_STATE, ReservationError.PICKUP_EXPIRED, ReservationError.TEMPORARY_FAILURE)
-                    mutableState.update { it.copy(busy = false, error = result.error, refreshRequired = refresh, notice = when (result.error) { ReservationError.PICKUP_EXPIRED -> "Срок получения истёк; состояние заявки обновлено."; ReservationError.INVALID_RESERVATION_STATE -> "Состояние заявки изменилось; данные обновлены."; else -> null }) }
+                    mutableState.update { it.copy(busy = false, error = result.error, refreshRequired = refresh, notice = when (result.error) { ReservationError.PICKUP_EXPIRED -> R.string.ui_srok_polucheniya_istyok_sostoyanie_zayavki_obnovleno; ReservationError.INVALID_RESERVATION_STATE -> R.string.ui_sostoyanie_zayavki_izmenilos_dannye_obnovleny; else -> null }) }
                     signInIfNeeded(result.error)
                     if (result.error == ReservationError.INVALID_RESERVATION_STATE || result.error == ReservationError.PICKUP_EXPIRED) open(reservation.id)
                 }

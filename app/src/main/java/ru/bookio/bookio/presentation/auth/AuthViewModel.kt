@@ -1,5 +1,6 @@
 package ru.bookio.bookio.presentation.auth
 
+import ru.bookio.bookio.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.channels.Channel
@@ -14,37 +15,37 @@ import ru.bookio.bookio.domain.repository.*
 import ru.bookio.bookio.domain.usecase.*
 
 enum class AuthPage { LOADING, LOGIN, REGISTER, WAITING, REJECTED, RETRY, ACTIVE, LEGAL, DOCUMENT, DELETE_ACCOUNT }
-enum class LegalDocument(val title: String) {
-    TERMS("Пользовательское соглашение"),
-    CONSENT("Согласие на обработку данных"),
-    PRIVACY("Политика обработки персональных данных"),
+enum class LegalDocument(val title: Int) {
+    TERMS(R.string.ui_polzovatelskoe_soglashenie),
+    CONSENT(R.string.ui_soglasie_na_obrabotku_dannyh),
+    PRIVACY(R.string.ui_politika_obrabotki_personalnyh_dannyh),
 }
 
 data class AuthState(
     val page: AuthPage = AuthPage.LOADING,
     val login: String = "", val password: String = "", val repeatPassword: String = "",
     val lastName: String = "", val firstName: String = "", val middleName: String = "",
-    val schoolClass: String = "", val busy: Boolean = false, val error: String? = null,
+    val schoolClass: String = "", val busy: Boolean = false, val error: Int? = null,
     val session: AuthSession? = null,
     val acceptedTerms: Boolean = false, val acceptedDataProcessing: Boolean = false,
     val legalReturnPage: AuthPage = AuthPage.REGISTER, val document: LegalDocument? = null,
     val documentReturnPage: AuthPage = AuthPage.LEGAL,
     val touched: Set<AuthField> = emptySet(),
-    val deletionPassword: String = "", val deletionError: String? = null,
+    val deletionPassword: String = "", val deletionError: Int? = null,
     val confirmingDeletion: Boolean = false, val deletionOutcomeUnknown: Boolean = false,
-    val notice: String? = null,
+    val notice: Int? = null,
 )
 
-fun AuthState.fieldError(field: AuthField): String? {
+fun AuthState.fieldError(field: AuthField): Int? {
     val grade = Regex("^\\s*(\\d{1,2})\\s*([^\\d\\s]+)\\s*$").matchEntire(schoolClass)
     return when (field) {
-        AuthField.LOGIN -> if (!Regex("[a-zA-Z0-9._-]{3,32}").matches(login.trim())) "3–32 латинские буквы, цифры или . _ -" else null
-        AuthField.PASSWORD -> if (!Regex("[!-~]{8,64}").matches(password)) "8–64 латинских символа без пробелов" else null
-        AuthField.REPEAT_PASSWORD -> if (repeatPassword.isEmpty() || repeatPassword != password) "Пароли должны совпадать" else null
-        AuthField.LAST_NAME -> if (lastName.trim().length !in 1..100) "Введите фамилию (до 100 символов)" else null
-        AuthField.FIRST_NAME -> if (firstName.trim().length !in 1..100) "Введите имя (до 100 символов)" else null
-        AuthField.MIDDLE_NAME -> if (middleName.trim().length > 100) "Не более 100 символов" else null
-        AuthField.SCHOOL_CLASS -> if (grade == null || grade.groupValues[1].toIntOrNull() !in 1..11 || grade.groupValues[2].length > 5) "Укажите класс от 1 до 11 с буквой, например 8А" else null
+        AuthField.LOGIN -> if (!Regex("[a-zA-Z0-9._-]{3,32}").matches(login.trim())) R.string.auth_error_login_format else null
+        AuthField.PASSWORD -> if (!Regex("[!-~]{8,64}").matches(password)) R.string.auth_error_password_format else null
+        AuthField.REPEAT_PASSWORD -> if (repeatPassword.isEmpty() || repeatPassword != password) R.string.auth_error_password_mismatch else null
+        AuthField.LAST_NAME -> if (lastName.trim().length !in 1..100) R.string.auth_error_last_name else null
+        AuthField.FIRST_NAME -> if (firstName.trim().length !in 1..100) R.string.auth_error_first_name else null
+        AuthField.MIDDLE_NAME -> if (middleName.trim().length > 100) R.string.auth_error_middle_name else null
+        AuthField.SCHOOL_CLASS -> if (grade == null || grade.groupValues[1].toIntOrNull() !in 1..11 || grade.groupValues[2].length > 5) R.string.auth_error_class else null
     }
 }
 fun AuthState.canSubmit(): Boolean {
@@ -94,7 +95,7 @@ class AuthViewModel(
         viewModelScope.launch {
             observeSession().collect { session ->
                 if (session == null && mutableState.value.session != null && !mutableState.value.busy) {
-                    mutableState.update { AuthState(page = AuthPage.LOGIN, error = "Сессия завершена. Войдите в аккаунт ещё раз.") }
+                    mutableState.update { AuthState(page = AuthPage.LOGIN, error = R.string.ui_sessiya_zavershena_voydite_v_akkaunt_eschyo_raz) }
                 }
             }
         }
@@ -145,7 +146,7 @@ class AuthViewModel(
             }
             AuthIntent.Logout -> runAction {
                 if (logout() == LogoutResult.SUCCESS) mutableState.update { AuthState(page = AuthPage.LOGIN) }
-                else mutableState.update { it.copy(error = "Не удалось выйти из аккаунта. Попробуйте ещё раз.") }
+                else mutableState.update { it.copy(error = R.string.ui_ne_udalos_vyyti_iz_akkaunta_poprobuyte_eschyo_raz) }
             }
             AuthIntent.Submit -> submit()
         }
@@ -158,14 +159,14 @@ class AuthViewModel(
         runAction {
             val result = action(s.deletionPassword)
             when (result) {
-                DeleteOwnAccountResult.SUCCESS -> mutableState.update { AuthState(page = AuthPage.LOGIN, notice = "Аккаунт удалён.") }
-                DeleteOwnAccountResult.INVALID_SESSION -> mutableState.update { AuthState(page = AuthPage.LOGIN, error = "Сессия завершена. Войдите снова.") }
+                DeleteOwnAccountResult.SUCCESS -> mutableState.update { AuthState(page = AuthPage.LOGIN, notice = R.string.ui_akkaunt_udalyon) }
+                DeleteOwnAccountResult.INVALID_SESSION -> mutableState.update { AuthState(page = AuthPage.LOGIN, error = R.string.ui_sessiya_zavershena_voydite_snova) }
                 else -> mutableState.update { it.copy(confirmingDeletion = false, deletionPassword = if (result == DeleteOwnAccountResult.UNKNOWN_OUTCOME) "" else it.deletionPassword, deletionOutcomeUnknown = result == DeleteOwnAccountResult.UNKNOWN_OUTCOME, deletionError = when (result) {
-                    DeleteOwnAccountResult.INVALID_DATA -> "Проверьте формат пароля."
-                    DeleteOwnAccountResult.INVALID_PASSWORD -> "Неверный текущий пароль."
-                    DeleteOwnAccountResult.FORBIDDEN -> "Удаление доступно только ученику."
-                    DeleteOwnAccountResult.ACTIVE_RESERVATIONS -> "Отмените доступные для отмены бронирования или обратитесь к библиотекарю для завершения выдачи."
-                    DeleteOwnAccountResult.UNKNOWN_OUTCOME -> "Не удалось подтвердить результат удаления. Проверьте состояние аккаунта перед повтором."
+                    DeleteOwnAccountResult.INVALID_DATA -> R.string.ui_proverte_format_parolya
+                    DeleteOwnAccountResult.INVALID_PASSWORD -> R.string.ui_nevernyy_tekuschiy_parol
+                    DeleteOwnAccountResult.FORBIDDEN -> R.string.ui_udalenie_dostupno_tolko_ucheniku
+                    DeleteOwnAccountResult.ACTIVE_RESERVATIONS -> R.string.ui_otmenite_dostupnye_dlya_otmeny_bronirovaniya_ili_obrati
+                    DeleteOwnAccountResult.UNKNOWN_OUTCOME -> R.string.ui_ne_udalos_podtverdit_rezultat_udaleniya_proverte_sostoy
                     else -> null
                 }) }
             }
@@ -175,9 +176,9 @@ class AuthViewModel(
     private fun verifyDeletion() {
         if (!state.value.deletionOutcomeUnknown) return
         runAction { when (val result = restore()) {
-            is RestoreSessionResult.Restored -> { mutableState.update { it.copy(session = result.session, deletionOutcomeUnknown = false, deletionError = "Аккаунт доступен. При необходимости повторите удаление.") } }
-            RestoreSessionResult.NoSession -> mutableState.update { AuthState(page = AuthPage.LOGIN, notice = "Сессия завершена. Не удалось подтвердить результат удаления; попробуйте войти в аккаунт.") }
-            RestoreSessionResult.RetryableFailure -> mutableState.update { it.copy(deletionError = "Не удалось проверить состояние аккаунта. Проверьте подключение и повторите.") }
+            is RestoreSessionResult.Restored -> { mutableState.update { it.copy(session = result.session, deletionOutcomeUnknown = false, deletionError = R.string.ui_akkaunt_dostupen_pri_neobhodimosti_povtorite_udalenie) } }
+            RestoreSessionResult.NoSession -> mutableState.update { AuthState(page = AuthPage.LOGIN, notice = R.string.ui_sessiya_zavershena_ne_udalos_podtverdit_rezultat_udalen) }
+            RestoreSessionResult.RetryableFailure -> mutableState.update { it.copy(deletionError = R.string.ui_ne_udalos_proverit_sostoyanie_akkaunta_proverte_podklyu) }
         } }
     }
 
@@ -185,14 +186,14 @@ class AuthViewModel(
         val s = state.value
         if (!s.canSubmit()) return
         if (s.page == AuthPage.REGISTER && (!s.acceptedTerms || !s.acceptedDataProcessing)) {
-            mutableState.update { it.copy(error = "Для регистрации отметьте оба согласия.") }; return
+            mutableState.update { it.copy(error = R.string.ui_dlya_registratsii_otmette_oba_soglasiya) }; return
         }
         if (s.page == AuthPage.REGISTER && s.password != s.repeatPassword) {
-            mutableState.update { it.copy(error = "Пароли не совпадают.") }; return
+            mutableState.update { it.copy(error = R.string.ui_paroli_ne_sovpadayut) }; return
         }
         val gradeAndLetter = Regex("^\\s*(\\d{1,2})\\s*([^\\d\\s]+)\\s*$").matchEntire(s.schoolClass)
         if (s.page == AuthPage.REGISTER && gradeAndLetter == null) {
-            mutableState.update { it.copy(error = "Укажите класс, например 8А.") }; return
+            mutableState.update { it.copy(error = R.string.ui_ukazhite_klass_naprimer_8a) }; return
         }
         if (s.page != AuthPage.LOGIN && s.page != AuthPage.REGISTER) return
         runAction {
@@ -203,11 +204,11 @@ class AuthViewModel(
             when (result) {
                 is AuthResult.Success -> route(result.session)
                 is AuthResult.Failure -> mutableState.update { it.copy(error = when (result.error) {
-                    AuthError.LOGIN_ALREADY_EXISTS -> "Логин уже занят. Выберите другой логин."
-                    AuthError.INVALID_CREDENTIALS -> "Неверные данные. Проверьте логин и пароль."
-                    AuthError.INVALID_DATA -> "Проверьте правильность заполнения полей."
-                    AuthError.TEMPORARY_FAILURE -> "Нет связи с сервером. Проверьте подключение и повторите попытку."
-                    AuthError.UNKNOWN -> "Не удалось выполнить запрос. Попробуйте ещё раз."
+                    AuthError.LOGIN_ALREADY_EXISTS -> R.string.ui_login_uzhe_zanyat_vyberite_drugoy_login
+                    AuthError.INVALID_CREDENTIALS -> R.string.ui_nevernye_dannye_proverte_login_i_parol
+                    AuthError.INVALID_DATA -> R.string.ui_proverte_pravilnost_zapolneniya_poley
+                    AuthError.TEMPORARY_FAILURE -> R.string.ui_net_svyazi_s_serverom_proverte_podklyuchenie_i_povtorit_2
+                    AuthError.UNKNOWN -> R.string.ui_ne_udalos_vypolnit_zapros_poprobuyte_eschyo_raz
                 }) }
             }
         }

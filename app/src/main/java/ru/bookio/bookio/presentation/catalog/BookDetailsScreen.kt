@@ -1,5 +1,9 @@
 package ru.bookio.bookio.presentation.catalog
 
+import ru.bookio.bookio.R
+
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -22,10 +26,11 @@ import ru.bookio.bookio.presentation.ui.theme.*
 @Composable internal fun BookDetailsScreen(state: BookDetailsState, c: CatalogColors, onIntent: (CatalogIntent) -> Unit, showFavorite: Boolean = false, showEdit: Boolean = false, editEnabled: Boolean = true, reviews: @Composable (BookDetail) -> Unit = {}, details: @Composable ColumnScope.(BookDetail) -> Unit, actions: @Composable ColumnScope.(BookDetail) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("←", Modifier.clickable { onIntent(CatalogIntent.CloseBook) }.padding(end = 20.dp), color = c.accent, fontSize = BookioTextSize.toolbarTitle)
-        Text("О книге", modifier = Modifier.weight(1f), color = c.text, fontSize = BookioTextSize.sectionTitle, fontWeight = BookioFontWeight.semibold)
+        Text(stringResource(R.string.ui_o_knige), modifier = Modifier.weight(1f), color = c.text, fontSize = BookioTextSize.sectionTitle, fontWeight = BookioFontWeight.semibold)
         if (showFavorite && state.book != null) {
             val favorite = state.book.isFavorite
-            IconButton(onClick = { onIntent(CatalogIntent.ToggleFavorite) }, enabled = !state.favoriteBusy, modifier = Modifier.size(40.dp).semantics { contentDescription = if (favorite) "Удалить из избранного" else "Добавить в избранное" }) {
+            val favoriteDescription = stringResource(if (favorite) R.string.a11y_remove_favorite else R.string.a11y_add_favorite)
+            IconButton(onClick = { onIntent(CatalogIntent.ToggleFavorite) }, enabled = !state.favoriteBusy, modifier = Modifier.size(40.dp).semantics { contentDescription = favoriteDescription }) {
                 if (state.favoriteBusy) CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
                 else Canvas(Modifier.size(20.dp)) {
                     val bookmark = Path().apply {
@@ -41,7 +46,8 @@ import ru.bookio.bookio.presentation.ui.theme.*
             }
         }
         if (showEdit && state.book != null) {
-            IconButton(onClick = { onIntent(CatalogIntent.Edit) }, enabled = editEnabled, modifier = Modifier.size(40.dp).semantics { contentDescription = "Редактировать книгу" }) {
+            val editDescription = stringResource(R.string.a11y_edit_book)
+            IconButton(onClick = { onIntent(CatalogIntent.Edit) }, enabled = editEnabled, modifier = Modifier.size(40.dp).semantics { contentDescription = editDescription }) {
                 Canvas(Modifier.size(20.dp)) {
                     val pencil = Path().apply {
                         moveTo(size.width * .16f, size.height * .24f)
@@ -57,7 +63,7 @@ import ru.bookio.bookio.presentation.ui.theme.*
             }
         }
     }
-    state.favoriteError?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = BookioColors.error) }
+    state.favoriteError?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = BookioColors.error) }
     when {
         state.loading -> CatalogLoading(c)
         state.error != null -> CatalogError(state.error, c) { onIntent(CatalogIntent.RetryBook) }
@@ -70,11 +76,11 @@ import ru.bookio.bookio.presentation.ui.theme.*
                     Column(Modifier.padding(16.dp)) {
                         Text(book.summary.title, color = c.text, fontWeight = BookioFontWeight.bold, fontSize = BookioTextSize.title)
                         Text(book.summary.authors.joinToString(", "), color = c.muted, fontSize = BookioTextSize.bodySmall)
-                        book.series?.takeIf { it.isNotBlank() }?.let { Text("Серия: $it", color = c.muted, fontSize = BookioTextSize.bodySmall) }
+                        book.series?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.ui_seriya, it.toString()), color = c.muted, fontSize = BookioTextSize.bodySmall) }
                         Spacer(Modifier.height(14.dp)); details(book)
-                        Spacer(Modifier.height(20.dp)); Text("О книге", color = c.text, fontWeight = BookioFontWeight.bold)
-                        Spacer(Modifier.height(8.dp)); Text(book.description ?: "Описание пока не добавлено", color = c.muted)
-                        Spacer(Modifier.height(20.dp)); Text("Жанр: ${book.summary.genres.joinToString(", ").ifEmpty { "—" }}\nИздательство: ${book.publisher}\nГод выпуска: ${book.publicationYear}", color = c.text)
+                        Spacer(Modifier.height(20.dp)); Text(stringResource(R.string.ui_o_knige), color = c.text, fontWeight = BookioFontWeight.bold)
+                        Spacer(Modifier.height(8.dp)); Text(book.description ?: stringResource(R.string.ui_opisanie_poka_ne_dobavleno), color = c.muted)
+                        Spacer(Modifier.height(20.dp)); Text(stringResource(R.string.book_metadata, book.summary.genres.joinToString(", ").ifEmpty { "—" }, book.publisher, book.publicationYear.toString()), color = c.text)
                     }
                 }
                 Spacer(Modifier.height(24.dp)); actions(book)
