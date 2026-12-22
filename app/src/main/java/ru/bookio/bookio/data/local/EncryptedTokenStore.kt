@@ -8,6 +8,7 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.GeneralSecurityException
+import java.util.UUID
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -56,7 +57,10 @@ internal class EncryptedTokenStore(
             encryptionCipher()
         }
         cipher.updateAAD(associatedData)
-        val payload = Json.encodeToString(Payload(token.accessToken, token.expiresAt.toString()))
+        val payload = Json.encodeToString(Payload(
+            token.accessToken, token.expiresAt.toString(), token.catalog?.scope?.toString(),
+            token.catalog?.checkedAt?.toString(),
+        ))
         val encrypted = cipher.iv + cipher.doFinal(payload.encodeToByteArray())
         val temporary = Files.createTempFile(file.parentFile!!.toPath(), "bookio-auth-", ".tmp")
         try {
@@ -86,7 +90,8 @@ internal class EncryptedTokenStore(
             val plaintext = cipher.doFinal(encrypted, IV_BYTES, encrypted.size - IV_BYTES)
             val payload = Json.decodeFromString<Payload>(plaintext.decodeToString(throwOnInvalidSequence = true))
             require(payload.accessToken.isNotBlank())
-            StoredToken(payload.accessToken, Instant.parse(payload.expiresAt))
+            val expiresAt = Instant.parse(payload.expiresAt)
+            StoredToken(payload.accessToken, expiresAt, payload.catalogMark())
         } catch (_: AEADBadTagException) {
             null
         } catch (_: KeyPermanentlyInvalidatedException) {
@@ -95,6 +100,16 @@ internal class EncryptedTokenStore(
         } catch (_: IllegalArgumentException) {
             null
         } catch (_: java.nio.charset.CharacterCodingException) {
+            null
+        }
+    }
+
+    private fun Payload.catalogMark(): CatalogMark? {
+        val scope = catalogScope ?: return null
+        val checkedAt = catalogCheckedAt ?: return null
+        return try {
+            CatalogMark(UUID.fromString(scope), Instant.parse(checkedAt))
+        } catch (_: IllegalArgumentException) {
             null
         }
     }
@@ -116,7 +131,12 @@ internal class EncryptedTokenStore(
     }
 
     @Serializable
-    private class Payload(val accessToken: String, val expiresAt: String)
+    private class Payload(
+        val accessToken: String,
+        val expiresAt: String,
+        val catalogScope: String? = null,
+        val catalogCheckedAt: String? = null,
+    )
 
     private companion object {
         const val TRANSFORMATION = "AES/GCM/NoPadding"

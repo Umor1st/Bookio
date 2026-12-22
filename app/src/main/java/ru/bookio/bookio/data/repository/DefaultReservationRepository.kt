@@ -21,7 +21,7 @@ internal class DefaultReservationRepository(
     private val protectedRequests: ProtectedRequests,
 ) : ReservationCreator, ReservationReader, ReservationDecisions, ReservationCirculation {
     override suspend fun createReservation(params: CreateReservationParams) =
-        withSession(mutating = true) { remote.create(it.accessToken, params) }
+        withSession(mutating = true, bookId = params.bookId) { remote.create(it.accessToken, params) }
 
     override suspend fun listMyReservations(query: MyReservationsQuery) =
         withSession { remote.listMy(it.accessToken, query) }
@@ -49,9 +49,13 @@ internal class DefaultReservationRepository(
 
     private suspend fun <T> withSession(
         mutating: Boolean = false,
+        bookId: UUID? = null,
         request: suspend (AuthSession) -> T,
     ): ReservationResult<T> = try {
-        ReservationResult.Success(protectedRequests.runWithSession(request))
+        ReservationResult.Success(protectedRequests.runWithSession { session ->
+            if (mutating) protectedRequests.catalogWrite(bookId) { request(session) }
+            else request(session)
+        })
     } catch (failure: RemoteApiFailure) {
         ReservationResult.Failure(failure.toReservationError(mutating))
     }

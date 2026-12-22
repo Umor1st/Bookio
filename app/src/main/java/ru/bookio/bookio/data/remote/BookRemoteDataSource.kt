@@ -12,6 +12,7 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.request.prepareGet
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -36,8 +37,7 @@ internal class BookRemoteDataSource(private val client: HttpClient, origin: Stri
     private val favoritesUrl = "$origin/api/v1/favorites"
 
     suspend fun list(token: String, query: BookListQuery): CatalogPage<BookSummary> =
-        request(HttpStatusCode.OK, {
-            client.get(booksUrl) {
+        requestWithHeaders(HttpStatusCode.OK, client.prepareGet(booksUrl) {
                 bearerAuth(token)
                 parameter("search", query.search)
                 parameter("author", query.author)
@@ -52,13 +52,12 @@ internal class BookRemoteDataSource(private val client: HttpClient, origin: Stri
                 parameter("archived", query.archived)
                 parameter("limit", query.limit)
                 parameter("offset", query.offset)
-            }
         }) { body<CatalogPageResponse<BookSummaryResponse>>().toDomain(BookSummaryResponse::toDomain) }
 
     suspend fun get(token: String, id: UUID): BookDetail =
-        request(HttpStatusCode.OK, {
-            client.get("$booksUrl/$id") { bearerAuth(token) }
-        }) { body<BookDetailResponse>().toDomain() }
+        requestWithHeaders(HttpStatusCode.OK, client.prepareGet("$booksUrl/$id") { bearerAuth(token) }) {
+            body<BookDetailResponse>().toDomain()
+        }
 
     suspend fun listReviews(token: String, bookId: UUID, limit: Int, offset: Int): CatalogPage<BookReview> =
         request(HttpStatusCode.OK, {
@@ -111,12 +110,10 @@ internal class BookRemoteDataSource(private val client: HttpClient, origin: Stri
         }) {}
 
     suspend fun listGenres(token: String, limit: Int, offset: Int): CatalogPage<Genre> =
-        request(HttpStatusCode.OK, {
-            client.get(genresUrl) {
+        requestWithHeaders(HttpStatusCode.OK, client.prepareGet(genresUrl) {
                 bearerAuth(token)
                 parameter("limit", limit)
                 parameter("offset", offset)
-            }
         }) { body<CatalogPageResponse<GenreResponse>>().toDomain(GenreResponse::toDomain) }
 
     suspend fun create(token: String, params: CreateBookParams): BookDetail =
