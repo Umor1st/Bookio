@@ -7,6 +7,8 @@ import dagger.hilt.components.SingletonComponent
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.BookCoverRepository
 import ru.bookio.bookio.domain.repository.BookRepository
+import ru.bookio.bookio.domain.repository.CatalogReader
+import ru.bookio.bookio.domain.repository.CatalogStartup
 import ru.bookio.bookio.domain.repository.FavoritesRepository
 import ru.bookio.bookio.domain.repository.ReservationCirculation
 import ru.bookio.bookio.domain.repository.ReservationCreator
@@ -41,10 +43,14 @@ import ru.bookio.bookio.domain.usecase.LoadPendingStudents
 import ru.bookio.bookio.domain.usecase.Login
 import ru.bookio.bookio.domain.usecase.Logout
 import ru.bookio.bookio.domain.usecase.ObserveAuthSession
+import ru.bookio.bookio.domain.usecase.ReadCatalogBook
+import ru.bookio.bookio.domain.usecase.ReadCatalogBooks
+import ru.bookio.bookio.domain.usecase.ReadCatalogGenres
 import ru.bookio.bookio.domain.usecase.RegisterStudent
 import ru.bookio.bookio.domain.usecase.RejectReservation
 import ru.bookio.bookio.domain.usecase.RemoveFavorite
 import ru.bookio.bookio.domain.usecase.RestoreBook
+import ru.bookio.bookio.domain.usecase.RestoreCatalog
 import ru.bookio.bookio.domain.usecase.RestoreSession
 import ru.bookio.bookio.domain.usecase.SaveMyReview
 import ru.bookio.bookio.domain.usecase.UpdateBook
@@ -54,6 +60,18 @@ import ru.bookio.bookio.domain.usecase.UploadBookCover
 @Module
 @InstallIn(SingletonComponent::class)
 internal object UseCaseModule {
+    @Provides
+    fun readCatalogBook(catalog: CatalogReader): ReadCatalogBook = ReadCatalogBook(catalog)
+
+    @Provides
+    fun readCatalogBooks(catalog: CatalogReader): ReadCatalogBooks = ReadCatalogBooks(catalog)
+
+    @Provides
+    fun readCatalogGenres(catalog: CatalogReader): ReadCatalogGenres = ReadCatalogGenres(catalog)
+
+    @Provides
+    fun restoreCatalog(startup: CatalogStartup): RestoreCatalog = RestoreCatalog(startup)
+
     @Provides
     fun registerStudent(repository: AuthRepository): RegisterStudent = RegisterStudent(repository)
 

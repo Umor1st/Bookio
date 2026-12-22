@@ -3,9 +3,9 @@ package ru.bookio.bookio.data.remote
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
-import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.request.prepareGet
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -36,9 +36,10 @@ internal class AuthRemoteDataSource(private val client: HttpClient, origin: Stri
             }
         }) { body<AuthResponse>().toDomain() }
 
-    suspend fun me(token: String): User = request(HttpStatusCode.OK, {
-        client.get("$authUrl/me") { bearerAuth(token) }
-    }) { body<UserResponse>().toDomain() }
+    suspend fun me(token: String): User =
+        requestWithHeaders(HttpStatusCode.OK, client.prepareGet("$authUrl/me") { bearerAuth(token) }) {
+            body<UserResponse>().toDomain()
+        }
 
     suspend fun logout(token: String): Unit = request(HttpStatusCode.NoContent, {
         client.post("$authUrl/logout") { bearerAuth(token) }

@@ -17,7 +17,7 @@ internal class DefaultBookCoverRepository(
         return try {
             protectedRequests.run { token ->
                 val webp = prepare(image) ?: return@run BookCoverUploadResult.PreparationFailed
-                remote.uploadCover(token, bookId, webp)
+                protectedRequests.catalogWrite(bookId) { remote.uploadCover(token, bookId, webp) }
                 BookCoverUploadResult.Success
             }
         } catch (failure: RemoteApiFailure) {

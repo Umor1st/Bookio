@@ -8,6 +8,7 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import ru.bookio.bookio.data.local.AndroidBookCoverPreparer
 import ru.bookio.bookio.data.local.EncryptedTokenStore
+import ru.bookio.bookio.data.local.CatalogCache
 import ru.bookio.bookio.data.remote.AuthRemoteDataSource
 import ru.bookio.bookio.data.remote.BookRemoteDataSource
 import ru.bookio.bookio.data.remote.ReservationRemoteDataSource
@@ -22,6 +23,8 @@ import ru.bookio.bookio.data.repository.ProtectedRequests
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.BookCoverRepository
 import ru.bookio.bookio.domain.repository.BookRepository
+import ru.bookio.bookio.domain.repository.CatalogReader
+import ru.bookio.bookio.domain.repository.CatalogStartup
 import ru.bookio.bookio.domain.repository.FavoritesRepository
 import ru.bookio.bookio.domain.repository.ReservationCirculation
 import ru.bookio.bookio.domain.repository.ReservationCreator
@@ -36,8 +39,8 @@ import ru.bookio.bookio.domain.repository.StudentRepository
 internal object RepositoryModule {
     @Provides
     @Singleton
-    fun auth(remote: AuthRemoteDataSource, tokens: EncryptedTokenStore): DefaultAuthRepository =
-        DefaultAuthRepository(remote, tokens)
+    fun auth(remote: AuthRemoteDataSource, tokens: EncryptedTokenStore, cache: CatalogCache): DefaultAuthRepository =
+        DefaultAuthRepository(remote, tokens, cache = cache)
 
     @Provides
     @Singleton
@@ -45,8 +48,14 @@ internal object RepositoryModule {
 
     @Provides
     @Singleton
-    fun books(remote: BookRemoteDataSource, requests: ProtectedRequests): DefaultBookRepository =
-        DefaultBookRepository(remote, requests)
+    fun books(remote: BookRemoteDataSource, requests: ProtectedRequests, cache: CatalogCache): DefaultBookRepository =
+        DefaultBookRepository(remote, requests, cache)
+
+    @Provides
+    fun catalogReader(repository: DefaultBookRepository): CatalogReader = repository
+
+    @Provides
+    fun catalogStartup(repository: DefaultAuthRepository): CatalogStartup = repository
 
     @Provides
     @Singleton

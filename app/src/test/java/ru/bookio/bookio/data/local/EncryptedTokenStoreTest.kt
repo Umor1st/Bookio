@@ -3,6 +3,7 @@ package ru.bookio.bookio.data.local
 import java.io.File
 import java.io.IOException
 import java.security.ProviderException
+import java.util.UUID
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -37,10 +38,23 @@ class EncryptedTokenStoreTest {
         val restored = restarted.read()
         assertEquals(token.accessToken, restored?.accessToken)
         assertEquals(token.expiresAt, restored?.expiresAt)
+        assertNull(restored?.catalog)
         restarted.clear()
         assertFalse(file.exists())
         assertNull(store.read())
         store.clear()
+    }
+
+    @Test fun legacyPayloadCanAcquireAnOriginBoundCatalogMark() = runBlocking {
+        val file = File(directory.root, "session")
+        val store = EncryptedTokenStore(file, key, ORIGIN)
+        store.write(token)
+        val legacy = checkNotNull(store.read())
+        assertNull(legacy.catalog)
+        val mark = CatalogMark(UUID.randomUUID(), Instant.parse("2026-12-24T12:00:00Z"))
+        store.write(StoredToken(legacy.accessToken, legacy.expiresAt, mark))
+        assertEquals(mark, EncryptedTokenStore(file, key, ORIGIN).read()?.catalog)
+        assertNull(EncryptedTokenStore(file, key, "https://another.example").read())
     }
 
     @Test fun corruptedOrTruncatedDataIsRemoved() = runBlocking {

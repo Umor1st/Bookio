@@ -13,16 +13,20 @@ internal class DefaultReviewRepository(
     private val protectedRequests: ProtectedRequests,
 ) : ReviewRepository {
     override suspend fun listBookReviews(bookId: UUID, limit: Int, offset: Int) =
-        withSession { remote.listReviews(it, bookId, limit, offset) }
+        withSession(bookId) { remote.listReviews(it, bookId, limit, offset) }
 
     override suspend fun saveMyReview(params: SaveMyReviewParams) =
-        withSession { remote.saveMyReview(it, params) }
+        withSession(params.bookId) { token ->
+            protectedRequests.catalogWrite(params.bookId) { remote.saveMyReview(token, params) }
+        }
 
     override suspend fun deleteMyReview(bookId: UUID) =
-        withSession { remote.deleteMyReview(it, bookId) }
+        withSession(bookId) { token ->
+            protectedRequests.catalogWrite(bookId) { remote.deleteMyReview(token, bookId) }
+        }
 
-    private suspend fun <T> withSession(request: suspend (String) -> T): ReviewResult<T> = try {
-        ReviewResult.Success(protectedRequests.run(request))
+    private suspend fun <T> withSession(bookId: UUID, request: suspend (String) -> T): ReviewResult<T> = try {
+        ReviewResult.Success(protectedRequests.run(bookId, request))
     } catch (failure: RemoteApiFailure) {
         ReviewResult.Failure(failure.toReviewError())
     }
