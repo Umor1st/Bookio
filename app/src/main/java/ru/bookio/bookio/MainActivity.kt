@@ -29,8 +29,12 @@ import ru.bookio.bookio.presentation.auth.AuthRoute
 import ru.bookio.bookio.presentation.auth.AuthViewModel
 import ru.bookio.bookio.presentation.auth.AuthIntent
 import ru.bookio.bookio.presentation.catalog.CatalogRoute
+import ru.bookio.bookio.presentation.catalog.OfflineCatalogRoute
+import ru.bookio.bookio.presentation.catalog.OfflineCatalogViewModel
+import ru.bookio.bookio.presentation.auth.AuthPage
 import ru.bookio.bookio.presentation.catalog.CatalogViewModel
 import ru.bookio.bookio.presentation.catalog.CatalogIntent
+import ru.bookio.bookio.presentation.catalog.OfflineCatalogSeed
 import ru.bookio.bookio.presentation.studentapproval.StudentApprovalRoute
 import ru.bookio.bookio.presentation.studentapproval.StudentApprovalViewModel
 import ru.bookio.bookio.domain.model.UserRole
@@ -67,6 +71,11 @@ class MainActivity : ComponentActivity() {
                 var resetNavigation by rememberSaveable { mutableStateOf(false) }
                 val profileState = rememberSaveable { mutableStateOf(false) }
                 val authState by auth.state.collectAsStateWithLifecycle()
+                var offlineSeed by androidx.compose.runtime.remember { mutableStateOf<OfflineCatalogSeed?>(null) }
+                var resumeSeed by androidx.compose.runtime.remember { mutableStateOf<OfflineCatalogSeed?>(null) }
+                LaunchedEffect(authState.page) {
+                    if (authState.page in setOf(AuthPage.LOGIN, AuthPage.WAITING, AuthPage.REJECTED)) resumeSeed = null
+                }
                 fun navigate(screen: String) {
                     if (navController.currentDestination?.route != screen) {
                         navController.navigate(screen) { launchSingleTop = true }
@@ -78,9 +87,21 @@ class MainActivity : ComponentActivity() {
                 fun goToCatalog() {
                     if (!navController.popBackStack(BookioRoutes.CATALOG, false)) navigate(BookioRoutes.CATALOG)
                 }
-                AuthRoute(auth, onAuthenticated = { resetNavigation = true; profileState.value = false }, onStudents = { navigate(BookioRoutes.STUDENTS) }, onReservations = { navigate(BookioRoutes.RESERVATIONS) }, onFavorites = { navigate(BookioRoutes.FAVORITES) }, onRequests = { navigate(BookioRoutes.REQUESTS) }, profileState = profileState, onProfileBack = { goBack() }, onCatalog = { resetCatalog = true; goToCatalog() }, profileAsDestination = true, activeContent = { session, _ ->
+                if (authState.page == AuthPage.LOCAL_CATALOG) {
+                    val offlineCatalog = models[OfflineCatalogViewModel::class.java]
+                    OfflineCatalogRoute(offlineCatalog, authState.localCatalog?.firstPage, offlineSeed, authState.busy,
+                        onRetry = { seed -> resumeSeed = seed; auth.accept(AuthIntent.Restore) }, onLogout = { offlineSeed = null; resumeSeed = null; auth.accept(AuthIntent.Logout) },
+                        onSignInRequired = { auth.accept(AuthIntent.Restore) })
+                } else AuthRoute(auth, onAuthenticated = { offlineSeed = null; resetNavigation = true; profileState.value = false }, onStudents = { navigate(BookioRoutes.STUDENTS) }, onReservations = { navigate(BookioRoutes.RESERVATIONS) }, onFavorites = { navigate(BookioRoutes.FAVORITES) }, onRequests = { navigate(BookioRoutes.REQUESTS) }, profileState = profileState, onProfileBack = { goBack() }, onCatalog = { resetCatalog = true; goToCatalog() }, profileAsDestination = true, activeContent = { session, _ ->
                     run {
                         val catalog = models.get("catalog-${session.user.id}", CatalogViewModel::class.java)
+                        LaunchedEffect(catalog, resumeSeed) {
+                            val seed = resumeSeed
+                            if (seed != null) {
+                                catalog.accept(CatalogIntent.RestoreOfflineQuery(seed))
+                                resumeSeed = null
+                            }
+                        }
                         if (resetCatalog) {
                             LaunchedEffect(Unit) {
                                 catalog.accept(CatalogIntent.CloseBook)
@@ -143,7 +164,7 @@ class MainActivity : ComponentActivity() {
                                     } else if (session.user.role == UserRole.STUDENT && destination == BookioRoutes.RESERVATIONS) {
                                         ReservationRoute(reservations, onBack = { goBack(); catalog.accept(CatalogIntent.RetryBook); catalog.accept(CatalogIntent.Retry) }, onProfile = { navigate(BookioRoutes.PROFILE) }, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onFavorites = { navigate(BookioRoutes.FAVORITES) }, reviewsViewModel = reviews, onCatalog = { catalog.accept(CatalogIntent.CloseBook); goToCatalog() })
                                     } else {
-                                        CatalogRoute(catalog, librarian = session.user.role == UserRole.LIBRARIAN, onProfile = { navigate(BookioRoutes.PROFILE) }, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onStudents = { navigate(BookioRoutes.STUDENTS) }, onReserve = { reservations.accept(ReservationIntent.OpenCreate(it)); navigate(BookioRoutes.RESERVATIONS) }, onReservations = { reservations.accept(ReservationIntent.Load(ReservationGroup.ACTIVE)); navigate(BookioRoutes.RESERVATIONS) }, selectedCover = { uri -> applicationContext.contentResolver.selectedBookCover(uri) }, onRequests = { navigate(BookioRoutes.REQUESTS) }, onFavorites = { navigate(BookioRoutes.FAVORITES) }, reviewsViewModel = reviews, onCloseBook = { if (currentRoute == BookioRoutes.BOOK) goBack() }, issuedBookIds = issuedBooks, requestedBookIds = requestedBooks, onCatalogTab = { catalog.accept(CatalogIntent.CloseBook); goToCatalog() }, issuedBooksStatus = issuedBooksStatus, onRetryIssuedBooks = reservations::refreshIssuedBooks, onOpenBook = { id -> navigate(BookioRoutes.book(id)) })
+                                        CatalogRoute(catalog, librarian = session.user.role == UserRole.LIBRARIAN, onProfile = { navigate(BookioRoutes.PROFILE) }, onSignInRequired = { auth.accept(AuthIntent.Restore) }, onStudents = { navigate(BookioRoutes.STUDENTS) }, onReserve = { reservations.accept(ReservationIntent.OpenCreate(it)); navigate(BookioRoutes.RESERVATIONS) }, onReservations = { reservations.accept(ReservationIntent.Load(ReservationGroup.ACTIVE)); navigate(BookioRoutes.RESERVATIONS) }, selectedCover = { uri -> applicationContext.contentResolver.selectedBookCover(uri) }, onRequests = { navigate(BookioRoutes.REQUESTS) }, onFavorites = { navigate(BookioRoutes.FAVORITES) }, reviewsViewModel = reviews, onCloseBook = { if (currentRoute == BookioRoutes.BOOK) goBack() }, issuedBookIds = issuedBooks, requestedBookIds = requestedBooks, onCatalogTab = { catalog.accept(CatalogIntent.CloseBook); goToCatalog() }, issuedBooksStatus = issuedBooksStatus, onRetryIssuedBooks = reservations::refreshIssuedBooks, onOpenBook = { id -> navigate(BookioRoutes.book(id)) }, onLocalRead = { seed -> offlineSeed = seed; auth.accept(AuthIntent.EnterLocalCatalog) })
                                     }
                                 }
                             }

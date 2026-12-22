@@ -119,7 +119,7 @@ import ru.bookio.bookio.presentation.components.RefreshableList
             else -> LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(state.books, key = { it.id }) { book -> BookCard(book, c, librarian) { onIntent(CatalogIntent.OpenBook(book.id)) } }
                 if (state.hasMore || state.error != null) item(span = { GridItemSpan(2) }) {
-                    TextButton(onClick = { onIntent(CatalogIntent.LoadMore) }, enabled = !state.loadingMore, modifier = Modifier.fillMaxWidth()) { Text(if (state.loadingMore) stringResource(R.string.ui_zagruzka) else if (state.error != null) stringResource(R.string.ui_ne_udalos_zagruzit_eschyo_povtorit) else stringResource(R.string.ui_pokazat_eschyo), color = c.accent) }
+                    TextButton(onClick = { onIntent(if (state.error != null) CatalogIntent.Retry else CatalogIntent.LoadMore) }, enabled = !state.loadingMore, modifier = Modifier.fillMaxWidth()) { Text(if (state.loadingMore) stringResource(R.string.ui_zagruzka) else if (state.error != null) stringResource(R.string.ui_povtorit) else stringResource(R.string.ui_pokazat_eschyo), color = c.accent) }
                 }
             }
         }

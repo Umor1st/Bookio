@@ -16,7 +16,7 @@ import ru.bookio.bookio.domain.model.AuthSession
 import ru.bookio.bookio.domain.repository.*
 import ru.bookio.bookio.domain.usecase.*
 
-enum class AuthPage { LOADING, LOGIN, REGISTER, WAITING, REJECTED, RETRY, ACTIVE, LEGAL, DOCUMENT, DELETE_ACCOUNT }
+enum class AuthPage { LOADING, LOGIN, REGISTER, WAITING, REJECTED, RETRY, ACTIVE, LEGAL, DOCUMENT, DELETE_ACCOUNT, LOCAL_CATALOG }
 enum class LegalDocument(val title: Int) {
     TERMS(R.string.ui_polzovatelskoe_soglashenie),
     CONSENT(R.string.ui_soglasie_na_obrabotku_dannyh),
@@ -36,6 +36,7 @@ data class AuthState(
     val deletionPassword: String = "", val deletionError: Int? = null,
     val confirmingDeletion: Boolean = false, val deletionOutcomeUnknown: Boolean = false,
     val notice: Int? = null,
+    val localCatalog: CatalogStartupResult.LocalRead? = null,
 )
 
 fun AuthState.fieldError(field: AuthField): Int? {
@@ -62,6 +63,7 @@ sealed interface AuthIntent {
     data object OpenRegistration : AuthIntent
     data object Submit : AuthIntent
     data object Restore : AuthIntent
+    data object EnterLocalCatalog : AuthIntent
     data object Logout : AuthIntent
     data object DismissError : AuthIntent
     data class SetTerms(val accepted: Boolean) : AuthIntent
@@ -88,6 +90,7 @@ class AuthViewModel @Inject constructor(
     private val logout: Logout,
     private val observeSession: ObserveAuthSession,
     private val deleteOwnAccount: DeleteOwnAccount? = null,
+    private val restoreCatalog: RestoreCatalog? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(AuthState())
     val state = mutableState.asStateFlow()
@@ -131,6 +134,7 @@ class AuthViewModel @Inject constructor(
             AuthIntent.DeleteAccount -> deleteAccount()
             AuthIntent.VerifyDeletion -> verifyDeletion()
             AuthIntent.DismissNotice -> mutableState.update { it.copy(notice = null) }
+            AuthIntent.EnterLocalCatalog -> mutableState.update { it.copy(page = AuthPage.LOCAL_CATALOG, session = null, localCatalog = null) }
             AuthIntent.ReturnToActive -> mutableState.update {
                 if (it.session?.user?.status == AccountStatus.ACTIVE && it.page in setOf(AuthPage.LEGAL, AuthPage.DOCUMENT, AuthPage.DELETE_ACCOUNT)) it.copy(page = AuthPage.ACTIVE, deletionPassword = "", deletionError = null, confirmingDeletion = false, deletionOutcomeUnknown = false) else it
             }
@@ -141,10 +145,13 @@ class AuthViewModel @Inject constructor(
                 else -> it.page
             }, deletionPassword = "", deletionError = null, confirmingDeletion = false, deletionOutcomeUnknown = false) }
             AuthIntent.Restore -> runAction {
-                when (val result = restore()) {
-                    is RestoreSessionResult.Restored -> route(result.session)
-                    RestoreSessionResult.NoSession -> mutableState.update { AuthState(page = AuthPage.LOGIN) }
-                    RestoreSessionResult.RetryableFailure -> mutableState.update { it.copy(page = AuthPage.RETRY) }
+                when (val startup = restoreCatalog?.invoke() ?: CatalogStartupResult.Online(restore())) {
+                    is CatalogStartupResult.LocalRead -> mutableState.update { it.copy(page = AuthPage.LOCAL_CATALOG, session = null, localCatalog = startup) }
+                    is CatalogStartupResult.Online -> when (val result = startup.result) {
+                        is RestoreSessionResult.Restored -> route(result.session)
+                        RestoreSessionResult.NoSession -> mutableState.update { AuthState(page = AuthPage.LOGIN) }
+                        RestoreSessionResult.RetryableFailure -> mutableState.update { it.copy(page = AuthPage.RETRY, localCatalog = null) }
+                    }
                 }
             }
             AuthIntent.Logout -> runAction {
@@ -223,7 +230,7 @@ class AuthViewModel @Inject constructor(
             AccountStatus.REJECTED -> AuthPage.REJECTED
             AccountStatus.ACTIVE -> AuthPage.ACTIVE
         }
-        mutableState.update { it.copy(page = page, session = session, password = "", repeatPassword = "", error = null) }
+        mutableState.update { it.copy(page = page, session = session, localCatalog = null, password = "", repeatPassword = "", error = null) }
         if (page == AuthPage.ACTIVE) effectChannel.send(AuthEffect.Authenticated(session))
     }
 

@@ -82,6 +82,7 @@ fun AuthScreen(state: AuthState, onIntent: (AuthIntent) -> Unit) {
     }
     Box(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
         when (state.page) {
+            AuthPage.LOCAL_CATALOG -> Unit
             AuthPage.LOGIN, AuthPage.REGISTER -> Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp),
             ) {

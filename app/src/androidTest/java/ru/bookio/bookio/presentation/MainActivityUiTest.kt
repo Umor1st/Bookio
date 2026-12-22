@@ -29,9 +29,16 @@ import org.junit.runner.RunWith
 import ru.bookio.bookio.BuildConfig
 import ru.bookio.bookio.MainActivity
 import ru.bookio.bookio.di.RepositoryBindings
+import ru.bookio.bookio.di.RepositoryModule
 import ru.bookio.bookio.domain.model.BookSummary
 import ru.bookio.bookio.domain.repository.AuthRepository
 import ru.bookio.bookio.domain.repository.AuthResult
+import ru.bookio.bookio.domain.repository.CatalogReader
+import ru.bookio.bookio.domain.repository.CatalogStartup
+import ru.bookio.bookio.domain.repository.CatalogStartupResult
+import ru.bookio.bookio.domain.repository.CatalogReadResult
+import ru.bookio.bookio.domain.repository.CatalogSource
+import ru.bookio.bookio.domain.repository.BookListQuery
 import ru.bookio.bookio.domain.repository.BookCoverRepository
 import ru.bookio.bookio.domain.repository.BookRepository
 import ru.bookio.bookio.domain.repository.BookResult
@@ -51,7 +58,7 @@ import ru.bookio.bookio.fixtures.FakeCatalogFixture
 import ru.bookio.bookio.fixtures.FakeStudentRepository
 
 @HiltAndroidTest
-@UninstallModules(RepositoryBindings::class)
+@UninstallModules(RepositoryBindings::class, RepositoryModule::class)
 @RunWith(AndroidJUnit4::class)
 class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withComposeSupport()) {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
@@ -61,6 +68,23 @@ class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withCom
     private val books = FakeCatalogFixture(authRepository)
 
     @BindValue @JvmField val authRepositoryBinding: AuthRepository = authRepository
+    @BindValue @JvmField val catalogStartupBinding: CatalogStartup = object : CatalogStartup {
+        override suspend fun restoreCatalog() = CatalogStartupResult.Online(authRepository.restoreSession())
+    }
+    @BindValue @JvmField val catalogReaderBinding: CatalogReader = object : CatalogReader {
+        override suspend fun books(query: BookListQuery, source: CatalogSource) = when (val result = books.bookRepository.listBooks(query)) {
+            is BookResult.Success -> CatalogReadResult.Server(result.value)
+            is BookResult.Failure -> CatalogReadResult.Failure(result.error)
+        }
+        override suspend fun genres(limit: Int, offset: Int, source: CatalogSource) = when (val result = books.bookRepository.listGenres(limit, offset)) {
+            is BookResult.Success -> CatalogReadResult.Server(result.value)
+            is BookResult.Failure -> CatalogReadResult.Failure(result.error)
+        }
+        override suspend fun book(bookId: java.util.UUID, source: CatalogSource) = when (val result = books.bookRepository.getBook(bookId)) {
+            is BookResult.Success -> CatalogReadResult.Server(result.value)
+            is BookResult.Failure -> CatalogReadResult.Failure(result.error)
+        }
+    }
     @BindValue @JvmField val studentRepositoryBinding: StudentRepository = studentRepository
     @BindValue @JvmField val studentDirectoryRepositoryBinding: StudentDirectoryRepository = studentRepository
     @BindValue @JvmField val bookRepositoryBinding: BookRepository = books.bookRepository
@@ -142,7 +166,7 @@ class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withCom
         }
     }
 
-    @Test fun reservationSuccessBannerExpiresAfterThirtySeconds() = run {
+    @Test fun reservationSuccessBannerExpiresAfterTenSeconds() = run {
         val banner = "Заявка успешно отправлена"
         lateinit var book: BookSummary
         var submittedAt = 0L
@@ -159,13 +183,13 @@ class MainActivityUiTest : TestCase(kaspressoBuilder = Kaspresso.Builder.withCom
             waitForText(banner)
             waitForText(book.title)
         }
-        step("До 30 секунд плашка видна, после исчезает, а заявка остаётся") {
-            val beforeExpiry = submittedAt + 28_000
-            compose.waitUntil(30_000) { SystemClock.elapsedRealtime() >= beforeExpiry }
+        step("До 10 секунд плашка видна, после исчезает, а заявка остаётся") {
+            val beforeExpiry = submittedAt + 8_000
+            compose.waitUntil(10_000) { SystemClock.elapsedRealtime() >= beforeExpiry }
             compose.onNodeWithText(banner).assertIsDisplayed()
             compose.waitUntil(7_000) { compose.onAllNodesWithText(banner).fetchSemanticsNodes().isEmpty() }
             val elapsed = SystemClock.elapsedRealtime() - submittedAt
-            assertTrue("Подтверждение исчезло слишком рано: ${elapsed} мс", elapsed >= 30_000)
+            assertTrue("Подтверждение исчезло слишком рано: ${elapsed} мс", elapsed >= 10_000)
             compose.onNodeWithText(book.title).assertIsDisplayed()
             tap("Профиль")
             waitForText("Правовая информация")
